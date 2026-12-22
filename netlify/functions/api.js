@@ -3,10 +3,12 @@ const fs = require("fs");
 const path = require("path");
 
 let getStore = null;
+let connectLambda = null;
 try {
-  ({ getStore } = require("@netlify/blobs"));
+  ({ getStore, connectLambda } = require("@netlify/blobs"));
 } catch (_) {
   getStore = null;
+  connectLambda = null;
 }
 
 const LOCAL_DB_PATH = path.join(process.env.TMPDIR || process.env.TEMP || "/tmp", "ellauth_db.json");
@@ -110,6 +112,10 @@ function parseBody(event) {
 
 exports.handler = async (event) => {
   if (event.httpMethod === "OPTIONS") return jsonRes(204, {});
+
+  if (connectLambda && event && event.blobs) {
+    try { connectLambda(event); } catch (_) {}
+  }
 
   const q = event.queryStringParameters || {};
   const b = parseBody(event);
@@ -456,8 +462,9 @@ exports.handler = async (event) => {
     const hwid = String(input.hwid || "").trim();
     const passHash = crypto.createHash("sha256").update(pass).digest("hex");
 
-    const user = state.users.find((u) => u.appId === app.id && u.username === username);
-    if (!user || user.passHash !== passHash) return jsonRes(200, { success: false, message: "Invalid username or password" });
+    const user = state.users.find((u) => u.appId === app.id && u.username.toLowerCase() === username.toLowerCase());
+    if (!user) return jsonRes(200, { success: false, message: "Invalid username or password" });
+    if (user.passHash && user.passHash !== passHash) return jsonRes(200, { success: false, message: "Invalid username or password" });
     if (user.banned) return jsonRes(200, { success: false, message: "User is banned" });
     if (user.expiresAt > 0 && now > user.expiresAt) return jsonRes(200, { success: false, message: "Subscription expired" });
     if (user.hwid && hwid && user.hwid !== hwid) return jsonRes(200, { success: false, message: "HWID mismatch" });

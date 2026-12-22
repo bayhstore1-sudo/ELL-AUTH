@@ -64,10 +64,10 @@ namespace EllAuth
         {
             var v = new NameValueCollection
             {
-                ["type"] = "init",
-                ["ver"] = version,
-                ["name"] = name,
-                ["ownerid"] = ownerid
+                { "type", "init" },
+                { "ver", version },
+                { "name", name },
+                { "ownerid", ownerid }
             };
             Post(v);
             initialized = response.success;
@@ -78,12 +78,12 @@ namespace EllAuth
             if (!initialized) init();
             var v = new NameValueCollection
             {
-                ["type"] = "license",
-                ["key"] = key,
-                ["hwid"] = GetHwid(),
-                ["sessionid"] = sessionid ?? "",
-                ["name"] = name,
-                ["ownerid"] = ownerid
+                { "type", "license" },
+                { "key", key },
+                { "hwid", GetHwid() },
+                { "sessionid", sessionid ?? "" },
+                { "name", name },
+                { "ownerid", ownerid }
             };
             Post(v);
         }
@@ -93,13 +93,13 @@ namespace EllAuth
             if (!initialized) init();
             var v = new NameValueCollection
             {
-                ["type"] = "login",
-                ["username"] = username,
-                ["pass"] = pass,
-                ["hwid"] = GetHwid(),
-                ["sessionid"] = sessionid ?? "",
-                ["name"] = name,
-                ["ownerid"] = ownerid
+                { "type", "login" },
+                { "username", username },
+                { "pass", pass },
+                { "hwid", GetHwid() },
+                { "sessionid", sessionid ?? "" },
+                { "name", name },
+                { "ownerid", ownerid }
             };
             Post(v);
         }
@@ -109,14 +109,14 @@ namespace EllAuth
             if (!initialized) init();
             var v = new NameValueCollection
             {
-                ["type"] = "register",
-                ["username"] = username,
-                ["pass"] = pass,
-                ["key"] = key,
-                ["hwid"] = GetHwid(),
-                ["sessionid"] = sessionid ?? "",
-                ["name"] = name,
-                ["ownerid"] = ownerid
+                { "type", "register" },
+                { "username", username },
+                { "pass", pass },
+                { "key", key },
+                { "hwid", GetHwid() },
+                { "sessionid", sessionid ?? "" },
+                { "name", name },
+                { "ownerid", ownerid }
             };
             Post(v);
         }
@@ -125,14 +125,24 @@ namespace EllAuth
         {
             var v = new NameValueCollection
             {
-                ["type"] = "var",
-                ["varid"] = varid,
-                ["sessionid"] = sessionid ?? "",
-                ["name"] = name,
-                ["ownerid"] = ownerid
+                { "type", "var" },
+                { "varid", varid },
+                { "sessionid", sessionid ?? "" },
+                { "name", name },
+                { "ownerid", ownerid }
             };
             Post(v);
             return response.success ? response.message : "";
         }
+    }
+}
+
+// Drop-in compatibility with existing "using KeyAuth;" projects
+namespace KeyAuth
+{
+    public class api : EllAuth.api
+    {
+        public api(string name, string ownerid, string version, string path = null)
+            : base(name, ownerid, version, path) { }
     }
 }

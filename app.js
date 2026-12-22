@@ -474,7 +474,7 @@ document.getElementById("usrCreateBtn").onclick = () => {
   if (!app) return toast("Select an application first", "err");
   openModal("Create User",
     `<input id="mUsrName" class="input-dark full-w" placeholder="Username" />
-     <input id="mUsrPass" class="input-dark full-w" type="password" placeholder="Password (optional)" />
+     <input id="mUsrPass" class="input-dark full-w" type="password" placeholder="Password" />
      <input id="mUsrDays" class="input-dark full-w" type="number" value="30" placeholder="Duration (days)" />`,
     `<button class="btn btn-slate" onclick="closeModal()">Cancel</button><button class="btn btn-green" id="mUsrSave">Create</button>`);
   document.getElementById("mUsrSave").onclick = async () => {
