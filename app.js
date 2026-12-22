@@ -4,6 +4,11 @@ const LOCAL_KEY = "ell_auth_local_state_v1";
 let state = { apps: [], licenses: [], users: [], sessions: [], vars: [] };
 let selectedAppId = null;
 let usingLocalFallback = false;
+let userPage = 1;
+const USER_PAGE_SIZE = 9;
+let userFilterMode = "ALL"; // ALL | ACTIVE | EXPIRED
+let selectedUserIds = new Set();
+let openUserMenuId = null;
 
 function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -96,6 +101,15 @@ function localFallback(act, p) {
     const u = state.users.find((x) => x.id === p.id); if (u) u.banned = !u.banned;
   } else if (act === "delete_user") {
     state.users = state.users.filter((x) => x.id !== p.id);
+  } else if (act === "create_user") {
+    state.users.push({
+      id: "usr_" + Math.random().toString(36).slice(2, 9),
+      appId: p.appId, username: p.username, hwid: "", ip: "N/A",
+      banned: false, createdAt: now, lastLogin: 0, expiresAt: now + (parseInt(p.days || 30, 10) * 86400)
+    });
+  } else if (act === "extend_user") {
+    const u = state.users.find((x) => x.id === p.id);
+    if (u) u.expiresAt = Math.max(now, u.expiresAt || now) + (parseInt(p.days || 30, 10) * 86400);
   } else if (act === "kill_session") {
     state.sessions = state.sessions.filter((x) => x.id !== p.id);
   } else if (act === "set_var") {
@@ -235,19 +249,61 @@ function renderSubTables() {
       </td>
     </tr>`).join("") : `<tr><td colspan="5" class="muted">No licenses yet.</td></tr>`;
 
-  const usrs = app ? state.users.filter((u) => u.appId === app.id) : [];
-  document.getElementById("usersBody").innerHTML = usrs.length ? usrs.map((u) => `
-    <tr>
-      <td class="mono">${esc(u.username)}</td>
-      <td class="mono">${esc(u.hwid || "Unbound")}</td>
-      <td>${u.expiresAt ? new Date(u.expiresAt * 1000).toLocaleDateString() : "Never"}</td>
-      <td>${u.banned ? "Banned" : "Active"}</td>
-      <td>
-        <button class="btn btn-sm btn-cyan" onclick="resetHwid('${u.id}')">Reset HWID</button>
-        <button class="btn btn-sm btn-orange" onclick="banUser('${u.id}')">${u.banned ? "Unban" : "Ban"}</button>
-        <button class="btn btn-sm btn-red" onclick="delUser('${u.id}')">Delete</button>
-      </td>
-    </tr>`).join("") : `<tr><td colspan="5" class="muted">No users yet.</td></tr>`;
+  const nowSec = Math.floor(Date.now() / 1000);
+  const qUsr = (document.getElementById("userSearch")?.value || "").toLowerCase();
+  let usrs = app ? state.users.filter((u) => u.appId === app.id) : [];
+  usrs = usrs.filter((u) => {
+    const isExp = u.banned || (u.expiresAt > 0 && nowSec > u.expiresAt);
+    if (userFilterMode === "ACTIVE" && isExp) return false;
+    if (userFilterMode === "EXPIRED" && !isExp) return false;
+    if (qUsr && !u.username.toLowerCase().includes(qUsr)) return false;
+    return true;
+  });
+
+  const totalPages = Math.max(1, Math.ceil(usrs.length / USER_PAGE_SIZE));
+  if (userPage > totalPages) userPage = totalPages;
+  const pageItems = usrs.slice((userPage - 1) * USER_PAGE_SIZE, userPage * USER_PAGE_SIZE);
+
+  document.getElementById("usrPageLabel").textContent = `Showing page ${userPage} of ${totalPages}`;
+  document.getElementById("usrPrevBtn").disabled = userPage <= 1;
+  document.getElementById("usrNextBtn").disabled = userPage >= totalPages;
+
+  const grid = document.getElementById("usersGrid");
+  grid.innerHTML = pageItems.length ? pageItems.map((u) => {
+    const isExp = u.banned || (u.expiresAt > 0 && nowSec > u.expiresAt);
+    const statusTxt = u.banned ? "Status: Banned" : (isExp ? "Status: Expired" : "Status: Active");
+    const createdStr = u.createdAt ? new Date(u.createdAt * 1000).toLocaleString() : "N/A";
+    const lastStr = u.lastLogin ? new Date(u.lastLogin * 1000).toLocaleString() : "N/A";
+    const chk = selectedUserIds.has(u.id) ? "checked" : "";
+    const menuOpen = openUserMenuId === u.id ? "open" : "";
+    return `
+      <div class="user-card">
+        <div class="user-card-head">
+          <div class="user-card-title">
+            <input type="checkbox" class="user-chk" ${chk} onchange="toggleSelectUser('${u.id}', this.checked)" />
+            <span>${esc(u.username)}</span>
+          </div>
+          <div class="user-card-right">
+            <span class="status-pill ${isExp ? "sp-expired" : "sp-active"}">${statusTxt}</span>
+            <button class="dots-btn" onclick="toggleUserMenu(event, '${u.id}')">&#8942;</button>
+          </div>
+        </div>
+        <div class="user-meta-grid">
+          <div>Created: <span class="val">${esc(createdStr)}</span></div>
+          <div class="user-meta-r">Last Login: <span class="val">${esc(lastStr)}</span></div>
+          <div>IP: <span class="val">${esc(u.ip || "N/A")}</span></div>
+          <div class="user-meta-r">2FA: <span class="val">Disabled</span></div>
+          <div>Cooldown: <span class="val">N/A</span></div>
+          <div class="user-meta-r">HWID Affected: <span class="val">${u.hwid ? "Yes" : "No"}</span></div>
+        </div>
+        <div class="user-dropdown ${menuOpen}">
+          <button onclick="resetHwid('${u.id}')">Reset HWID</button>
+          <button onclick="extendUser('${u.id}')">Extend (+30d)</button>
+          <button onclick="banUser('${u.id}')">${u.banned ? "Unban" : "Ban"}</button>
+          <button class="danger" onclick="delUser('${u.id}')">Delete</button>
+        </div>
+      </div>`;
+  }).join("") : `<div class="muted" style="grid-column:1/-1;padding:20px;text-align:center">No users found for this application.</div>`;
 
   const sess = app ? state.sessions.filter((s) => s.appId === app.id) : [];
   document.getElementById("sessionsBody").innerHTML = sess.length ? sess.map((s) => `
@@ -378,6 +434,84 @@ document.getElementById("toggleSnippet").onchange = renderCredentials;
 document.getElementById("langSelect").onchange = renderCredentials;
 document.getElementById("appSearch").oninput = renderApps;
 document.getElementById("appFilter").onchange = renderApps;
+
+// Users toolbar & card actions
+window.toggleSelectUser = (id, checked) => {
+  if (checked) selectedUserIds.add(id);
+  else selectedUserIds.delete(id);
+};
+window.toggleUserMenu = (ev, id) => {
+  ev.stopPropagation();
+  openUserMenuId = (openUserMenuId === id) ? null : id;
+  renderSubTables();
+};
+window.extendUser = async (id) => {
+  openUserMenuId = null;
+  await apiCall("extend_user", { id, days: 30 });
+  renderAll();
+  toast("Extended +30 days");
+};
+document.addEventListener("click", () => {
+  if (openUserMenuId !== null) { openUserMenuId = null; renderSubTables(); }
+});
+
+document.getElementById("userSearch").oninput = () => { userPage = 1; renderSubTables(); };
+document.getElementById("userSelectAll").onchange = (e) => {
+  const app = getSelectedApp();
+  const usrs = app ? state.users.filter((u) => u.appId === app.id) : [];
+  selectedUserIds.clear();
+  if (e.target.checked) usrs.forEach((u) => selectedUserIds.add(u.id));
+  renderSubTables();
+};
+document.getElementById("usrFilterBtn").onclick = () => {
+  userFilterMode = userFilterMode === "ALL" ? "ACTIVE" : (userFilterMode === "ACTIVE" ? "EXPIRED" : "ALL");
+  userPage = 1;
+  renderSubTables();
+  toast("Filter: " + userFilterMode);
+};
+document.getElementById("usrCreateBtn").onclick = () => {
+  const app = getSelectedApp();
+  if (!app) return toast("Select an application first", "err");
+  openModal("Create User",
+    `<input id="mUsrName" class="input-dark full-w" placeholder="Username" />
+     <input id="mUsrPass" class="input-dark full-w" type="password" placeholder="Password (optional)" />
+     <input id="mUsrDays" class="input-dark full-w" type="number" value="30" placeholder="Duration (days)" />`,
+    `<button class="btn btn-slate" onclick="closeModal()">Cancel</button><button class="btn btn-green" id="mUsrSave">Create</button>`);
+  document.getElementById("mUsrSave").onclick = async () => {
+    const res = await apiCall("create_user", {
+      appId: app.id,
+      username: document.getElementById("mUsrName").value,
+      pass: document.getElementById("mUsrPass").value,
+      days: document.getElementById("mUsrDays").value
+    });
+    closeModal(); renderAll(); toast(res.success ? "User created!" : (res.message || "Error"), res.success ? "ok" : "err");
+  };
+};
+document.getElementById("usrExtendSelBtn").onclick = async () => {
+  if (!selectedUserIds.size) return toast("Select user(s) first", "err");
+  for (const id of selectedUserIds) await apiCall("extend_user", { id, days: 30 });
+  renderAll(); toast("Extended selected users (+30d)");
+};
+document.getElementById("usrResetSelBtn").onclick = async () => {
+  if (!selectedUserIds.size) return toast("Select user(s) first", "err");
+  for (const id of selectedUserIds) await apiCall("reset_hwid", { id });
+  renderAll(); toast("Reset HWID for selected users");
+};
+document.getElementById("usrDelSelBtn").onclick = async () => {
+  if (!selectedUserIds.size) return toast("Select user(s) first", "err");
+  for (const id of selectedUserIds) await apiCall("delete_user", { id });
+  selectedUserIds.clear();
+  document.getElementById("userSelectAll").checked = false;
+  renderAll(); toast("Deleted selected users", "err");
+};
+document.getElementById("usrExportBtn").onclick = () => {
+  const app = getSelectedApp();
+  const usrs = app ? state.users.filter((u) => u.appId === app.id) : [];
+  navigator.clipboard.writeText(JSON.stringify(usrs, null, 2));
+  toast("Exported users JSON to clipboard");
+};
+document.getElementById("usrPrevBtn").onclick = () => { if (userPage > 1) { userPage--; renderSubTables(); } };
+document.getElementById("usrNextBtn").onclick = () => { userPage++; renderSubTables(); };
 
 // Sidebar Navigation
 document.querySelectorAll(".nav-item").forEach((btn) => {

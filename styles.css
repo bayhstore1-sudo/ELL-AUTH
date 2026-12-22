@@ -202,6 +202,85 @@ body {
 .mono { font-family: 'JetBrains Mono', monospace; font-size: 12.5px; }
 .muted { color: var(--muted); font-size: 13.5px; line-height: 1.6; }
 
+/* Users KeyAuth Card Grid View */
+.breadcrumb {
+  display: flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); margin-bottom: 12px;
+}
+.breadcrumb strong { color: var(--text); font-weight: 600; }
+.bc-sep { opacity: .6; }
+
+.users-toolbar {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 16px;
+}
+.user-search-input { width: 300px; max-width: 100%; background: #0e1015; }
+.toolbar-icons { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.icon-btn {
+  width: 34px; height: 34px; border-radius: 7px; border: 1px solid var(--border);
+  background: #141720; color: var(--text); font-size: 14px; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+  transition: transform .15s ease, filter .2s ease, border-color .2s ease;
+}
+.icon-btn:hover { transform: translateY(-1px); filter: brightness(1.18); }
+.ib-blue { border-color: rgba(59,130,246,.55); color: #60a5fa; background: rgba(37,99,235,.12); }
+.ib-slate { border-color: rgba(203,213,225,.35); color: #e2e8f0; background: rgba(255,255,255,.04); }
+.ib-green { border-color: rgba(34,197,94,.55); color: #4ade80; background: rgba(22,163,74,.14); }
+.ib-amber { border-color: rgba(245,158,11,.55); color: #fbbf24; background: rgba(217,119,6,.12); }
+.ib-red { border-color: rgba(239,68,68,.55); color: #f87171; background: rgba(220,38,38,.12); }
+
+.select-all-row {
+  display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500;
+  color: var(--text); cursor: pointer; margin-bottom: 14px;
+}
+.select-all-row input, .user-chk { accent-color: var(--blue-h); width: 15px; height: 15px; cursor: pointer; }
+
+.users-grid {
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 14px; margin-bottom: 18px;
+}
+.user-card {
+  background: #101218; border: 1px solid var(--border); border-radius: 10px; padding: 15px 16px;
+  position: relative; transition: border-color .2s ease, transform .2s ease;
+  animation: fadeSlideIn .22s ease;
+}
+.user-card:hover { border-color: #334155; transform: translateY(-2px); }
+.user-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
+.user-card-title { display: flex; align-items: center; gap: 9px; font-weight: 600; font-size: 14.5px; }
+.user-card-right { display: flex; align-items: center; gap: 8px; }
+
+.status-pill {
+  font-size: 11px; font-weight: 600; padding: 3px 10px; border-radius: 999px;
+}
+.sp-active { background: rgba(22,163,74,.18); color: #4ade80; border: 1px solid rgba(74,222,128,.45); }
+.sp-expired { background: rgba(220,38,38,.16); color: #f87171; border: 1px solid rgba(248,113,113,.45); }
+
+.dots-btn {
+  background: transparent; border: none; color: var(--muted); font-size: 17px; cursor: pointer;
+  padding: 2px 6px; border-radius: 5px;
+}
+.dots-btn:hover { background: rgba(255,255,255,.07); color: #fff; }
+
+.user-meta-grid {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 4px 12px; font-size: 12px; color: var(--muted);
+}
+.user-meta-grid .val { color: #cbd5e1; font-weight: 500; }
+.user-meta-r { text-align: right; }
+
+.user-dropdown {
+  position: absolute; right: 14px; top: 44px; min-width: 145px;
+  background: #181c26; border: 1px solid #2e3648; border-radius: 8px; padding: 5px;
+  box-shadow: 0 10px 25px rgba(0,0,0,.45); z-index: 20; display: none;
+}
+.user-dropdown.open { display: block; animation: scaleUp .14s ease; }
+.user-dropdown button {
+  width: 100%; text-align: left; background: transparent; border: none; color: var(--text);
+  padding: 7px 10px; border-radius: 5px; font-size: 12.5px; cursor: pointer;
+}
+.user-dropdown button:hover { background: rgba(255,255,255,.07); }
+.user-dropdown button.danger { color: #f87171; }
+
+.pagination-row {
+  display: flex; justify-content: space-between; align-items: center; padding-top: 6px;
+}
+
 /* Modal */
 .modal-backdrop {
   position: fixed; inset: 0; background: rgba(0,0,0,.65); backdrop-filter: blur(4px);

@@ -172,17 +172,43 @@
 
       <!-- Tab: Users -->
       <section class="tab-view" id="tab-users">
+        <div class="breadcrumb">
+          <span>&#8962; Manage Apps</span>
+          <span class="bc-sep">&raquo;</span>
+          <span>Current Application: <strong id="usrAppLabel">wd</strong></span>
+        </div>
+
         <header class="page-head">
           <h1>Users</h1>
-          <p>Registered users and HWID bindings for <strong id="usrAppLabel">wd</strong>.</p>
+          <p>After someone registers for your app with a license, they will appear here. <a href="#" id="usersLearnBtn">Learn More.</a></p>
         </header>
+
         <div class="panel-card">
-          <table class="data-table">
-            <thead>
-              <tr><th>Username / Key</th><th>HWID</th><th>Expires</th><th>Status</th><th>Actions</th></tr>
-            </thead>
-            <tbody id="usersBody"></tbody>
-          </table>
+          <div class="users-toolbar">
+            <input type="text" id="userSearch" class="input-dark user-search-input" placeholder="Search Users..." />
+            <div class="toolbar-icons">
+              <button class="icon-btn ib-blue" id="usrFilterBtn" title="Filter Active / Expired">&#9719;</button>
+              <button class="icon-btn ib-slate active" id="usrGridBtn" title="Grid View">&#9638;</button>
+              <button class="icon-btn ib-green" id="usrCreateBtn" title="Create User">+&#9787;</button>
+              <button class="icon-btn ib-blue" id="usrExtendSelBtn" title="Extend Selected (+30d)">&#9201;</button>
+              <button class="icon-btn ib-amber" id="usrExportBtn" title="Export Users JSON">&#8681;</button>
+              <button class="icon-btn ib-amber" id="usrResetSelBtn" title="Reset Selected HWID">&#8635;</button>
+              <button class="icon-btn ib-red" id="usrDelSelBtn" title="Delete Selected">&#128465;</button>
+            </div>
+          </div>
+
+          <label class="select-all-row">
+            <input type="checkbox" id="userSelectAll" />
+            <span>Select All</span>
+          </label>
+
+          <div id="usersGrid" class="users-grid"></div>
+
+          <div class="pagination-row">
+            <button class="btn btn-slate btn-sm" id="usrPrevBtn">Previous</button>
+            <span class="muted" id="usrPageLabel">Showing page 1 of 1</span>
+            <button class="btn btn-slate btn-sm" id="usrNextBtn">Next</button>
+          </div>
         </div>
       </section>
 

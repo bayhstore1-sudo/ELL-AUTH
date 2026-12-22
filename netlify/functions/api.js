@@ -246,6 +246,39 @@ exports.handler = async (event) => {
       return jsonRes(200, { success: true, state });
     }
 
+    if (act === "create_user") {
+      const username = String(input.username || "").trim();
+      const pass = String(input.pass || "");
+      const days = Math.max(1, parseInt(input.days || "30", 10));
+      if (!username) return jsonRes(400, { success: false, message: "Username required" });
+      if (state.users.some((u) => u.appId === input.appId && u.username.toLowerCase() === username.toLowerCase())) {
+        return jsonRes(400, { success: false, message: "Username already exists" });
+      }
+      state.users.push({
+        id: "usr_" + randomId(8),
+        appId: input.appId,
+        username,
+        passHash: pass ? crypto.createHash("sha256").update(pass).digest("hex") : "",
+        hwid: "",
+        ip: "N/A",
+        level: 1,
+        banned: false,
+        createdAt: now,
+        lastLogin: 0,
+        expiresAt: now + days * 86400
+      });
+      await saveState(state);
+      return jsonRes(200, { success: true, state });
+    }
+
+    if (act === "extend_user") {
+      const u = state.users.find((x) => x.id === input.id);
+      const days = Math.max(1, parseInt(input.days || "30", 10));
+      if (u) u.expiresAt = Math.max(now, u.expiresAt || now) + days * 86400;
+      await saveState(state);
+      return jsonRes(200, { success: true, state });
+    }
+
     if (act === "kill_session") {
       state.sessions = state.sessions.filter((s) => s.id !== input.id);
       await saveState(state);
