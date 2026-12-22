@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ELL Auth — Application & License Manager</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-dot"></div>
+        <div>
+          <div class="brand-name">ELL AUTH</div>
+          <div class="brand-sub">Licensing Cloud</div>
+        </div>
+      </div>
+
+      <nav class="nav-list" id="navList">
+        <button class="nav-item active" data-tab="apps">
+          <span class="nav-ico">&#9638;</span><span>Manage Apps</span>
+        </button>
+        <button class="nav-item" data-tab="licenses">
+          <span class="nav-ico">&#9919;</span><span>Licenses</span>
+        </button>
+        <button class="nav-item" data-tab="users">
+          <span class="nav-ico">&#9787;</span><span>Users</span>
+        </button>
+        <button class="nav-item" data-tab="tokens">
+          <span class="nav-ico">&#128274;</span><span>Tokens</span>
+        </button>
+        <button class="nav-item" data-tab="subscriptions">
+          <span class="nav-ico">&#9733;</span><span>Subscriptions</span>
+        </button>
+        <button class="nav-item" data-tab="chats">
+          <span class="nav-ico">&#9993;</span><span>Chats</span><span class="crown">&#9813;</span>
+        </button>
+        <button class="nav-item" data-tab="sessions">
+          <span class="nav-ico">&#9201;</span><span>Sessions</span>
+        </button>
+        <button class="nav-item" data-tab="webhooks">
+          <span class="nav-ico">&#8644;</span><span>Webhooks</span><span class="crown">&#9813;</span>
+        </button>
+        <button class="nav-item" data-tab="files">
+          <span class="nav-ico">&#8681;</span><span>Files</span><span class="crown">&#9813;</span>
+        </button>
+        <button class="nav-item" data-tab="variables">
+          <span class="nav-ico">&#9776;</span><span>Variables</span>
+        </button>
+        <button class="nav-item" data-tab="rules">
+          <span class="nav-ico">&#9878;</span><span>Rules</span><span class="crown">&#9813;</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="sync-pill" id="syncPill">
+          <span class="sync-dot"></span>
+          <span id="syncText">Connecting...</span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Content -->
+    <main class="main-area">
+      <!-- Tab: Manage Applications -->
+      <section class="tab-view active" id="tab-apps">
+        <header class="page-head">
+          <h1>Manage Applications</h1>
+          <p>Manage your applications. Applications are the backbone of all the data. <a href="#" id="learnMoreBtn">Learn More.</a></p>
+        </header>
+
+        <div class="stats-grid">
+          <div class="stat-card">
+            <div class="stat-val" id="statTotal">0</div>
+            <div class="stat-lbl">Total Apps</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-val" id="statActive">0</div>
+            <div class="stat-lbl">Active</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-val" id="statPaused">0</div>
+            <div class="stat-lbl">Paused</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-val" id="statSessions">0</div>
+            <div class="stat-lbl">Active Sessions</div>
+          </div>
+        </div>
+
+        <div class="two-col">
+          <!-- Left: Application Credentials -->
+          <div class="panel-card">
+            <div class="card-title">Application Credentials</div>
+            <div class="card-sub">Simply replace the placeholder code in the example with these</div>
+
+            <label class="toggle-row">
+              <input type="checkbox" id="toggleSnippet" />
+              <span class="toggle-slider"></span>
+              <span>Display Full SDK Snippet</span>
+            </label>
+
+            <div class="field-row">
+              <label for="langSelect">Select Language:</label>
+              <select id="langSelect" class="input-dark">
+                <option value="csharp">C#</option>
+                <option value="cpp">C++</option>
+                <option value="python">Python</option>
+              </select>
+            </div>
+
+            <pre class="code-box" id="credCodeBox"></pre>
+
+            <div class="btn-row-3">
+              <button class="btn btn-blue" id="copyCodeBtn">Copy Code</button>
+              <button class="btn btn-green" id="viewExampleBtn">View Example</button>
+              <button class="btn btn-slate" id="viewTutorialBtn">View Tutorial</button>
+            </div>
+          </div>
+
+          <!-- Right: My Applications -->
+          <div class="panel-card">
+            <div class="apps-header">
+              <div class="card-title">My Applications</div>
+              <input type="text" id="appSearch" class="input-dark search-input" placeholder="Search applications..." />
+            </div>
+
+            <select id="appFilter" class="input-dark full-w">
+              <option value="ALL">All Applications</option>
+              <option value="ACTIVE">Active Only</option>
+              <option value="PAUSED">Paused Only</option>
+            </select>
+
+            <button class="btn btn-blue full-w create-btn" id="createAppBtn">+ Create Application</button>
+
+            <div id="appsList" class="apps-list"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tab: Licenses -->
+      <section class="tab-view" id="tab-licenses">
+        <header class="page-head">
+          <h1>Licenses</h1>
+          <p>Generate and manage license keys for <strong id="licAppLabel">wd</strong>.</p>
+        </header>
+
+        <div class="panel-card mb-16">
+          <div class="inline-form">
+            <input type="text" id="licPrefix" class="input-dark" value="ELL" placeholder="Prefix" style="width:110px" />
+            <input type="number" id="licDays" class="input-dark" value="30" min="1" placeholder="Days" style="width:110px" />
+            <input type="number" id="licCount" class="input-dark" value="1" min="1" max="50" placeholder="Count" style="width:110px" />
+            <input type="number" id="licLevel" class="input-dark" value="1" min="1" placeholder="Level" style="width:100px" />
+            <button class="btn btn-blue" id="genLicenseBtn">+ Generate Key(s)</button>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <table class="data-table">
+            <thead>
+              <tr><th>Key</th><th>Duration</th><th>Status</th><th>Used By</th><th>Actions</th></tr>
+            </thead>
+            <tbody id="licensesBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Tab: Users -->
+      <section class="tab-view" id="tab-users">
+        <header class="page-head">
+          <h1>Users</h1>
+          <p>Registered users and HWID bindings for <strong id="usrAppLabel">wd</strong>.</p>
+        </header>
+        <div class="panel-card">
+          <table class="data-table">
+            <thead>
+              <tr><th>Username / Key</th><th>HWID</th><th>Expires</th><th>Status</th><th>Actions</th></tr>
+            </thead>
+            <tbody id="usersBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Tab: Sessions -->
+      <section class="tab-view" id="tab-sessions">
+        <header class="page-head">
+          <h1>Sessions</h1>
+          <p>Active client sessions for <strong id="sesAppLabel">wd</strong>.</p>
+        </header>
+        <div class="panel-card">
+          <table class="data-table">
+            <thead>
+              <tr><th>Session ID</th><th>User</th><th>IP</th><th>Validated</th><th>Actions</th></tr>
+            </thead>
+            <tbody id="sessionsBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Tab: Variables -->
+      <section class="tab-view" id="tab-variables">
+        <header class="page-head">
+          <h1>Variables</h1>
+          <p>Remote key-value variables served to authenticated clients.</p>
+        </header>
+        <div class="panel-card mb-16">
+          <div class="inline-form">
+            <input type="text" id="varName" class="input-dark" placeholder="Variable Name" />
+            <input type="text" id="varVal" class="input-dark" placeholder="Value" style="flex:1" />
+            <button class="btn btn-blue" id="saveVarBtn">Save Variable</button>
+          </div>
+        </div>
+        <div class="panel-card">
+          <table class="data-table">
+            <thead>
+              <tr><th>Name</th><th>Value</th><th>Actions</th></tr>
+            </thead>
+            <tbody id="varsBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Tab: Other Info Tabs -->
+      <section class="tab-view" id="tab-extra">
+        <header class="page-head">
+          <h1 id="extraTitle">Section</h1>
+          <p id="extraSub">Manage your ELL Auth configuration.</p>
+        </header>
+        <div class="panel-card">
+          <p class="muted" id="extraBody"></p>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Modal -->
+  <div class="modal-backdrop" id="modalBackdrop">
+    <div class="modal-box">
+      <div class="modal-head">
+        <h3 id="modalTitle">Modal</h3>
+        <button class="modal-close" id="modalClose">&times;</button>
+      </div>
+      <div class="modal-body" id="modalBody"></div>
+      <div class="modal-foot" id="modalFoot"></div>
+    </div>
+  </div>
+
+  <div class="toast-stack" id="toastStack"></div>
+  <script src="app.js"></script>
+</body>
+</html>

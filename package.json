@@ -1,0 +1,8 @@
+{
+  "name": "ell-auth-panel",
+  "version": "1.0.0",
+  "description": "ELL Auth - KeyAuth-compatible licensing panel and serverless API for Netlify",
+  "dependencies": {
+    "@netlify/blobs": "^8.1.0"
+  }
+}
