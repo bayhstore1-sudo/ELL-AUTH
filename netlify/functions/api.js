@@ -30,15 +30,15 @@ function defaultState() {
   return {
     apps: [
       {
-        id: "app_default_wd",
-        name: "wd",
-        ownerid: "ELL" + randomId(7),
-        secret: crypto.randomBytes(16).toString("hex"),
+        id: "app_default_ell",
+        name: "ELL",
+        ownerid: "EL123",
+        secret: "ell_default_secret",
         version: "1.0",
         description: "Default ELL Auth application",
         status: "ACTIVE",
         standing: "Good",
-        createdAt: Math.floor(Date.now() / 1000)
+        createdAt: 1700000000
       }
     ],
     licenses: [],
@@ -48,17 +48,20 @@ function defaultState() {
   };
 }
 
+let storageMode = "tmp";
+
 async function loadState() {
   if (getStore && process.env.NETLIFY) {
     try {
       const store = getStore("ellauth");
       const data = await store.get("db", { type: "json" });
+      storageMode = "blobs";
       if (data && Array.isArray(data.apps)) return data;
       const init = defaultState();
       await store.setJSON("db", init);
       return init;
     } catch (_) {
-      // fallback below if blobs not configured
+      storageMode = "tmp";
     }
   }
   try {
@@ -134,7 +137,7 @@ exports.handler = async (event) => {
     const act = input.adminAction;
 
     if (act === "get_state") {
-      return jsonRes(200, { success: true, state });
+      return jsonRes(200, { success: true, storage: storageMode, state });
     }
 
     if (act === "create_app") {

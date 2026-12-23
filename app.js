@@ -26,9 +26,9 @@ function toast(msg, type = "ok") {
 function defaultLocalState() {
   return {
     apps: [{
-      id: "app_default_wd",
-      name: "wd",
-      ownerid: "ELL" + Math.random().toString(36).slice(2, 9),
+      id: "app_default_ell",
+      name: "ELL",
+      ownerid: "EL123",
       secret: "local_secret",
       version: "1.0",
       description: "Default ELL Auth application",
