@@ -44,47 +44,137 @@ function defaultState() {
     licenses: [],
     users: [],
     sessions: [],
-    vars: []
+    vars: [],
+    admins: [],
+    adminSessions: []
   };
 }
 
-let storageMode = "tmp";
+function hashAdminPassword(password) {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const hash = crypto.scryptSync(String(password), salt, 64).toString("hex");
+  return `${salt}:${hash}`;
+}
 
-async function loadState() {
-  if (getStore && process.env.NETLIFY) {
+function verifyAdminPassword(password, stored) {
+  if (!stored || !stored.includes(":")) return false;
+  const [salt, keyHex] = stored.split(":");
+  const derived = crypto.scryptSync(String(password), salt, 64);
+  const keyBuf = Buffer.from(keyHex, "hex");
+  if (derived.length !== keyBuf.length) return false;
+  return crypto.timingSafeEqual(derived, keyBuf);
+}
+
+let storageMode = "tmp";
+let storageError = "";
+
+function parseDurationDays(raw, fallback = 30) {
+  if (raw === undefined || raw === null || String(raw).trim() === "") {
+    return fallback;
+  }
+  const num = Number(String(raw).trim());
+  if (!Number.isFinite(num) || num < 0) return null;
+  return num;
+}
+
+function computeExpiry(now, days) {
+  if (days === 0) return 0; // Lifetime (matches KeyAuth non-expiring subscription convention)
+  return Math.floor(now + days * 86400);
+}
+
+function getBlobStore() {
+  if (!getStore) return null;
+  try {
+    // Support both Netlify Lambda runtime (connectLambda / event.blobs / NETLIFY_BLOBS_CONTEXT)
+    // and explicit siteID + token env vars if configured. Do NOT gate on process.env.NETLIFY,
+    // which is a build-time variable and is often absent at runtime in Netlify Functions.
+    const siteID = process.env.NETLIFY_SITE_ID || process.env.SITE_ID;
+    const token = process.env.NETLIFY_AUTH_TOKEN || process.env.NETLIFY_TOKEN;
+    if (siteID && token) {
+      return getStore({ name: "ellauth", siteID, token, consistency: "strong" });
+    }
+    return getStore({ name: "ellauth", consistency: "strong" });
+  } catch (err) {
+    storageMode = "tmp";
+    storageError = err && err.message ? err.message : String(err);
+    return null;
+  }
+}
+
+function isRunningOnNetlify(event) {
+  return Boolean(
+    process.env.AWS_LAMBDA_FUNCTION_NAME ||
+    process.env.NETLIFY_BLOBS_CONTEXT ||
+    process.env.NETLIFY ||
+    process.env.CONTEXT ||
+    (event && event.blobs) ||
+    globalThis.netlifyBlobsContext
+  );
+}
+
+function normalizeState(data) {
+  data.licenses = Array.isArray(data.licenses) ? data.licenses : [];
+  data.users = Array.isArray(data.users) ? data.users : [];
+  data.sessions = Array.isArray(data.sessions) ? data.sessions : [];
+  data.vars = Array.isArray(data.vars) ? data.vars : [];
+  data.admins = Array.isArray(data.admins) ? data.admins : [];
+  data.adminSessions = Array.isArray(data.adminSessions) ? data.adminSessions : [];
+  return data;
+}
+
+async function loadState(event) {
+  storageError = "";
+  const store = getBlobStore();
+  if (store) {
     try {
-      const store = getStore("ellauth");
-      const data = await store.get("db", { type: "json" });
+      const data = await store.get("db", { type: "json", consistency: "strong" });
       storageMode = "blobs";
-      if (data && Array.isArray(data.apps)) return data;
+      if (data && Array.isArray(data.apps)) {
+        return normalizeState(data);
+      }
       const init = defaultState();
       await store.setJSON("db", init);
       return init;
-    } catch (_) {
+    } catch (err) {
       storageMode = "tmp";
+      storageError = err && err.message ? err.message : String(err);
+      console.error("[ELL-AUTH] Netlify Blobs load failed:", storageError);
+      if (isRunningOnNetlify(event)) {
+        // Still fall back below so the function stays readable, but expose storageError to the UI.
+      }
     }
   }
   try {
     if (fs.existsSync(LOCAL_DB_PATH)) {
-      return JSON.parse(fs.readFileSync(LOCAL_DB_PATH, "utf8"));
+      const data = JSON.parse(fs.readFileSync(LOCAL_DB_PATH, "utf8"));
+      if (data && Array.isArray(data.apps)) {
+        return normalizeState(data);
+      }
     }
   } catch (_) {}
   const init = defaultState();
-  saveState(init);
+  await saveState(init);
   return init;
 }
 
 async function saveState(state) {
-  if (getStore && process.env.NETLIFY) {
+  const store = getBlobStore();
+  if (store) {
     try {
-      const store = getStore("ellauth");
       await store.setJSON("db", state);
-      return;
-    } catch (_) {}
+      storageMode = "blobs";
+      storageError = "";
+      return true;
+    } catch (err) {
+      storageMode = "tmp";
+      storageError = err && err.message ? err.message : String(err);
+      console.error("[ELL-AUTH] Netlify Blobs save failed:", storageError);
+    }
   }
   try {
     fs.writeFileSync(LOCAL_DB_PATH, JSON.stringify(state, null, 2), "utf8");
   } catch (_) {}
+  return false;
 }
 
 function jsonRes(statusCode, body) {
@@ -92,6 +182,7 @@ function jsonRes(statusCode, body) {
     statusCode,
     headers: {
       "Content-Type": "application/json",
+      "Cache-Control": "no-store, no-cache, must-revalidate",
       "Access-Control-Allow-Origin": "*",
       "Access-Control-Allow-Headers": "Content-Type, Authorization",
       "Access-Control-Allow-Methods": "GET, POST, OPTIONS"
@@ -101,8 +192,11 @@ function jsonRes(statusCode, body) {
 }
 
 function parseBody(event) {
-  const ct = (event.headers["content-type"] || event.headers["Content-Type"] || "").toLowerCase();
-  const raw = event.body || "";
+  const headers = event.headers || {};
+  const ct = (headers["content-type"] || headers["Content-Type"] || "").toLowerCase();
+  const raw = event.isBase64Encoded
+    ? Buffer.from(event.body || "", "base64").toString("utf8")
+    : (event.body || "");
   if (!raw) return {};
   if (ct.includes("application/json")) {
     try { return JSON.parse(raw); } catch (_) { return {}; }
@@ -117,34 +211,137 @@ exports.handler = async (event) => {
   if (event.httpMethod === "OPTIONS") return jsonRes(204, {});
 
   if (connectLambda && event && event.blobs) {
-    try { connectLambda(event); } catch (_) {}
+    try { connectLambda(event); } catch (err) {
+      console.error("[ELL-AUTH] connectLambda failed:", err && err.message ? err.message : err);
+    }
   }
 
   const q = event.queryStringParameters || {};
   const b = parseBody(event);
   const input = { ...q, ...b };
 
-  const state = await loadState();
+  const state = await loadState(event);
   const now = Math.floor(Date.now() / 1000);
 
-  // Clean expired sessions (> 24h)
+  // Clean expired sessions (> 24h) and admin sessions (> 30d)
+  const prevSessionCount = state.sessions.length;
+  const prevAdminSessionCount = state.adminSessions.length;
   state.sessions = state.sessions.filter((s) => now - s.createdAt < 86400);
+  state.adminSessions = state.adminSessions.filter((s) => now - s.createdAt < 30 * 86400);
+  if (state.sessions.length !== prevSessionCount || state.adminSessions.length !== prevAdminSessionCount) {
+    await saveState(state);
+  }
 
   // -------------------------------------------------------------------------
   // Admin Dashboard Actions
   // -------------------------------------------------------------------------
   if (input.adminAction) {
     const act = input.adminAction;
+    const sanitize = (body) => {
+      if (!body || !body.state) return body;
+      const { admins, adminSessions, ...publicState } = body.state;
+      return {
+        ...body,
+        state: {
+          ...publicState,
+          adminCount: Array.isArray(admins) ? admins.length : 0
+        }
+      };
+    };
+    const adminRes = (status, body) =>
+      jsonRes(status, { ...sanitize(body), storage: storageMode, ...(storageError ? { storageError } : {}) });
+
+    if (act === "admin_register") {
+      const username = String(input.username || "").trim();
+      const password = String(input.password || input.pass || "");
+      if (username.length < 3) {
+        return adminRes(400, { success: false, message: "Username minimal 3 karakter" });
+      }
+      if (password.length < 4) {
+        return adminRes(400, { success: false, message: "Password minimal 4 karakter" });
+      }
+      if (state.admins.some((a) => a.username.toLowerCase() === username.toLowerCase())) {
+        return adminRes(400, { success: false, message: "Username sudah terdaftar" });
+      }
+      const admin = {
+        id: "adm_" + randomId(8),
+        username,
+        passHash: hashAdminPassword(password),
+        role: state.admins.length === 0 ? "owner" : "admin",
+        createdAt: now,
+        lastLogin: now
+      };
+      const token = crypto.randomBytes(24).toString("hex");
+      state.admins.push(admin);
+      state.adminSessions.push({
+        token,
+        adminId: admin.id,
+        username: admin.username,
+        createdAt: now
+      });
+      await saveState(state);
+      return adminRes(200, {
+        success: true,
+        message: "Akun berhasil dibuat!",
+        token,
+        admin: { id: admin.id, username: admin.username, role: admin.role, createdAt: admin.createdAt }
+      });
+    }
+
+    if (act === "admin_login") {
+      const username = String(input.username || "").trim();
+      const password = String(input.password || input.pass || "");
+      const admin = state.admins.find((a) => a.username.toLowerCase() === username.toLowerCase());
+      if (!admin || !verifyAdminPassword(password, admin.passHash)) {
+        return adminRes(401, { success: false, message: "Username atau password salah" });
+      }
+      admin.lastLogin = now;
+      const token = crypto.randomBytes(24).toString("hex");
+      state.adminSessions.push({
+        token,
+        adminId: admin.id,
+        username: admin.username,
+        createdAt: now
+      });
+      await saveState(state);
+      return adminRes(200, {
+        success: true,
+        message: "Login berhasil!",
+        token,
+        admin: { id: admin.id, username: admin.username, role: admin.role, createdAt: admin.createdAt, lastLogin: admin.lastLogin }
+      });
+    }
+
+    if (act === "admin_me") {
+      const token = String(input.token || "").trim();
+      const sess = state.adminSessions.find((s) => s.token === token);
+      if (!sess) return adminRes(401, { success: false, message: "Sesi tidak valid" });
+      const admin = state.admins.find((a) => a.id === sess.adminId);
+      if (!admin) return adminRes(401, { success: false, message: "Akun tidak ditemukan" });
+      return adminRes(200, {
+        success: true,
+        admin: { id: admin.id, username: admin.username, role: admin.role, createdAt: admin.createdAt, lastLogin: admin.lastLogin }
+      });
+    }
+
+    if (act === "admin_logout") {
+      const token = String(input.token || "").trim();
+      if (token) {
+        state.adminSessions = state.adminSessions.filter((s) => s.token !== token);
+        await saveState(state);
+      }
+      return adminRes(200, { success: true, message: "Logged out" });
+    }
 
     if (act === "get_state") {
-      return jsonRes(200, { success: true, storage: storageMode, state });
+      return adminRes(200, { success: true, state });
     }
 
     if (act === "create_app") {
       const name = String(input.name || "").trim();
-      if (!name) return jsonRes(400, { success: false, message: "Application name required" });
+      if (!name) return adminRes(400, { success: false, message: "Application name required" });
       if (state.apps.some((a) => a.name.toLowerCase() === name.toLowerCase())) {
-        return jsonRes(400, { success: false, message: "Application name already exists" });
+        return adminRes(400, { success: false, message: "Application name already exists" });
       }
       const app = {
         id: "app_" + randomId(8),
@@ -159,31 +356,31 @@ exports.handler = async (event) => {
       };
       state.apps.push(app);
       await saveState(state);
-      return jsonRes(200, { success: true, app, state });
+      return adminRes(200, { success: true, app, state });
     }
 
     if (act === "rename_app") {
       const app = state.apps.find((a) => a.id === input.id);
-      if (!app) return jsonRes(404, { success: false, message: "App not found" });
+      if (!app) return adminRes(404, { success: false, message: "App not found" });
       app.name = String(input.name || app.name).trim();
       await saveState(state);
-      return jsonRes(200, { success: true, state });
+      return adminRes(200, { success: true, state });
     }
 
     if (act === "edit_desc") {
       const app = state.apps.find((a) => a.id === input.id);
-      if (!app) return jsonRes(404, { success: false, message: "App not found" });
+      if (!app) return adminRes(404, { success: false, message: "App not found" });
       app.description = String(input.description || "");
       await saveState(state);
-      return jsonRes(200, { success: true, state });
+      return adminRes(200, { success: true, state });
     }
 
     if (act === "toggle_pause") {
       const app = state.apps.find((a) => a.id === input.id);
-      if (!app) return jsonRes(404, { success: false, message: "App not found" });
+      if (!app) return adminRes(404, { success: false, message: "App not found" });
       app.status = app.status === "ACTIVE" ? "PAUSED" : "ACTIVE";
       await saveState(state);
-      return jsonRes(200, { success: true, state });
+      return adminRes(200, { success: true, state });
     }
 
     if (act === "delete_app") {
@@ -193,13 +390,18 @@ exports.handler = async (event) => {
       state.sessions = state.sessions.filter((s) => s.appId !== input.id);
       state.vars = state.vars.filter((v) => v.appId !== input.id);
       await saveState(state);
-      return jsonRes(200, { success: true, state });
+      return adminRes(200, { success: true, state });
     }
 
     if (act === "create_license") {
-      const count = Math.min(50, Math.max(1, parseInt(input.count || "1", 10)));
-      const days = Math.max(1, parseInt(input.days || "30", 10));
-      const level = parseInt(input.level || "1", 10);
+      const countRaw = parseInt(input.count || "1", 10);
+      const count = Math.min(50, Math.max(1, Number.isFinite(countRaw) ? countRaw : 1));
+      const days = parseDurationDays(input.days, 30);
+      if (days === null) {
+        return adminRes(400, { success: false, message: "Invalid duration (days must be 0 or higher)" });
+      }
+      const levelRaw = parseInt(input.level || "1", 10);
+      const level = Number.isFinite(levelRaw) && levelRaw >= 1 ? levelRaw : 1;
       const prefix = String(input.prefix || "ELL").toUpperCase().replace(/[^A-Z0-9]/g, "") || "ELL";
       const created = [];
       for (let i = 0; i < count; i++) {
@@ -219,79 +421,107 @@ exports.handler = async (event) => {
         created.push(lic);
       }
       await saveState(state);
-      return jsonRes(200, { success: true, created, state });
+      return adminRes(200, { success: true, created, state });
     }
 
     if (act === "delete_license") {
       state.licenses = state.licenses.filter((l) => l.id !== input.id);
       await saveState(state);
-      return jsonRes(200, { success: true, state });
+      return adminRes(200, { success: true, state });
     }
 
     if (act === "ban_license") {
       const lic = state.licenses.find((l) => l.id === input.id);
       if (lic) lic.banned = !lic.banned;
       await saveState(state);
-      return jsonRes(200, { success: true, state });
+      return adminRes(200, { success: true, state });
     }
 
     if (act === "reset_hwid") {
       const u = state.users.find((x) => x.id === input.id);
       if (u) u.hwid = "";
       await saveState(state);
-      return jsonRes(200, { success: true, state });
+      return adminRes(200, { success: true, state });
     }
 
     if (act === "ban_user") {
       const u = state.users.find((x) => x.id === input.id);
       if (u) u.banned = !u.banned;
       await saveState(state);
-      return jsonRes(200, { success: true, state });
+      return adminRes(200, { success: true, state });
     }
 
     if (act === "delete_user") {
       state.users = state.users.filter((u) => u.id !== input.id);
       await saveState(state);
-      return jsonRes(200, { success: true, state });
+      return adminRes(200, { success: true, state });
     }
 
     if (act === "create_user") {
       const username = String(input.username || "").trim();
       const pass = String(input.pass || "");
-      const days = Math.max(1, parseInt(input.days || "30", 10));
-      if (!username) return jsonRes(400, { success: false, message: "Username required" });
-      if (state.users.some((u) => u.appId === input.appId && u.username.toLowerCase() === username.toLowerCase())) {
-        return jsonRes(400, { success: false, message: "Username already exists" });
+      const days = parseDurationDays(input.days, 30);
+      if (!username) return adminRes(400, { success: false, message: "Username required" });
+      if (days === null) {
+        return adminRes(400, { success: false, message: "Invalid duration (days must be 0 or higher)" });
       }
-      state.users.push({
+      if (state.users.some((u) => u.appId === input.appId && u.username.toLowerCase() === username.toLowerCase())) {
+        return adminRes(400, { success: false, message: "Username already exists" });
+      }
+      const levelRaw = parseInt(input.level || "1", 10);
+      const level = Number.isFinite(levelRaw) && levelRaw >= 1 ? levelRaw : 1;
+      const user = {
         id: "usr_" + randomId(8),
         appId: input.appId,
         username,
         passHash: pass ? crypto.createHash("sha256").update(pass).digest("hex") : "",
         hwid: "",
         ip: "N/A",
-        level: 1,
+        level,
+        days,
         banned: false,
         createdAt: now,
         lastLogin: 0,
-        expiresAt: now + days * 86400
-      });
+        expiresAt: computeExpiry(now, days)
+      };
+      state.users.push(user);
       await saveState(state);
-      return jsonRes(200, { success: true, state });
+      return adminRes(200, { success: true, user, state });
     }
 
     if (act === "extend_user") {
       const u = state.users.find((x) => x.id === input.id);
-      const days = Math.max(1, parseInt(input.days || "30", 10));
-      if (u) u.expiresAt = Math.max(now, u.expiresAt || now) + days * 86400;
+      if (!u) return adminRes(404, { success: false, message: "User not found" });
+      const days = parseDurationDays(input.days, 30);
+      if (days === null || days <= 0) {
+        return adminRes(400, { success: false, message: "Invalid extend days" });
+      }
+      if (u.expiresAt === 0) {
+        return adminRes(200, { success: true, message: "User is already Lifetime", state });
+      }
+      const base = Math.max(now, u.expiresAt || now);
+      u.expiresAt = Math.floor(base + days * 86400);
       await saveState(state);
-      return jsonRes(200, { success: true, state });
+      return adminRes(200, { success: true, user: u, state });
+    }
+
+    if (act === "set_user_expiry") {
+      const u = state.users.find((x) => x.id === input.id);
+      if (!u) return adminRes(404, { success: false, message: "User not found" });
+      const days = parseDurationDays(input.days, 30);
+      if (days === null) {
+        return adminRes(400, { success: false, message: "Invalid duration (days must be 0 or higher)" });
+      }
+      u.days = days;
+      u.expiresAt = computeExpiry(now, days);
+      await saveState(state);
+      return adminRes(200, { success: true, user: u, state });
     }
 
     if (act === "kill_session") {
       state.sessions = state.sessions.filter((s) => s.id !== input.id);
       await saveState(state);
-      return jsonRes(200, { success: true, state });
+      return adminRes(200, { success: true, state });
     }
 
     if (act === "set_var") {
@@ -299,16 +529,16 @@ exports.handler = async (event) => {
       if (existing) existing.value = String(input.value || "");
       else state.vars.push({ id: "var_" + randomId(8), appId: input.appId, name: String(input.name || ""), value: String(input.value || "") });
       await saveState(state);
-      return jsonRes(200, { success: true, state });
+      return adminRes(200, { success: true, state });
     }
 
     if (act === "delete_var") {
       state.vars = state.vars.filter((v) => v.id !== input.id);
       await saveState(state);
-      return jsonRes(200, { success: true, state });
+      return adminRes(200, { success: true, state });
     }
 
-    return jsonRes(400, { success: false, message: "Unknown adminAction" });
+    return adminRes(400, { success: false, message: "Unknown adminAction" });
   }
 
   // -------------------------------------------------------------------------
@@ -359,6 +589,17 @@ exports.handler = async (event) => {
     return jsonRes(200, { success: false, message: "Session not found or expired" });
   }
 
+  const buildSub = (user, keyName) => {
+    const exp = Number(user.expiresAt || 0);
+    const sub = {
+      subscription: "default",
+      expiry: String(exp),
+      timeleft: exp === 0 ? 0 : Math.max(0, exp - now)
+    };
+    if (keyName) sub.key = keyName;
+    return [sub];
+  };
+
   if (type === "license") {
     const key = String(input.key || "").trim();
     const hwid = String(input.hwid || "").trim();
@@ -368,14 +609,16 @@ exports.handler = async (event) => {
 
     let user = state.users.find((u) => u.appId === app.id && u.username === key);
     if (!user) {
-      const exp = now + lic.days * 86400;
+      const exp = computeExpiry(now, Number(lic.days || 0));
       user = {
         id: "usr_" + randomId(8),
         appId: app.id,
         username: key,
         passHash: "",
         hwid,
+        ip: sess.ip,
         level: lic.level,
+        days: Number(lic.days || 0),
         banned: false,
         createdAt: now,
         lastLogin: now,
@@ -390,6 +633,7 @@ exports.handler = async (event) => {
       if (user.expiresAt > 0 && now > user.expiresAt) return jsonRes(200, { success: false, message: "License expired" });
       if (user.hwid && hwid && user.hwid !== hwid) return jsonRes(200, { success: false, message: "HWID mismatch" });
       if (!user.hwid && hwid) user.hwid = hwid;
+      user.ip = sess.ip;
       user.lastLogin = now;
     }
 
@@ -402,7 +646,7 @@ exports.handler = async (event) => {
       message: "Logged in!",
       info: {
         username: user.username,
-        subscriptions: [{ subscription: "default", key: user.username, expiry: String(user.expiresAt), timeleft: Math.max(0, user.expiresAt - now) }],
+        subscriptions: buildSub(user, user.username),
         ip: sess.ip,
         hwid: user.hwid,
         createdate: String(user.createdAt),
@@ -424,14 +668,16 @@ exports.handler = async (event) => {
     const lic = state.licenses.find((l) => l.appId === app.id && l.key === key);
     if (!lic || lic.used || lic.banned) return jsonRes(200, { success: false, message: "Invalid or already used license key" });
 
-    const exp = now + lic.days * 86400;
+    const exp = computeExpiry(now, Number(lic.days || 0));
     const user = {
       id: "usr_" + randomId(8),
       appId: app.id,
       username,
       passHash: crypto.createHash("sha256").update(pass).digest("hex"),
       hwid,
+      ip: sess.ip,
       level: lic.level,
+      days: Number(lic.days || 0),
       banned: false,
       createdAt: now,
       lastLogin: now,
@@ -450,7 +696,7 @@ exports.handler = async (event) => {
       message: "Registered!",
       info: {
         username,
-        subscriptions: [{ subscription: "default", expiry: String(user.expiresAt), timeleft: Math.max(0, user.expiresAt - now) }],
+        subscriptions: buildSub(user),
         ip: sess.ip,
         hwid: user.hwid,
         createdate: String(user.createdAt),
@@ -472,17 +718,18 @@ exports.handler = async (event) => {
     if (user.expiresAt > 0 && now > user.expiresAt) return jsonRes(200, { success: false, message: "Subscription expired" });
     if (user.hwid && hwid && user.hwid !== hwid) return jsonRes(200, { success: false, message: "HWID mismatch" });
     if (!user.hwid && hwid) user.hwid = hwid;
+    user.ip = sess.ip;
     user.lastLogin = now;
     sess.validated = true;
-    sess.user = username;
+    sess.user = user.username;
     await saveState(state);
 
     return jsonRes(200, {
       success: true,
       message: "Logged in!",
       info: {
-        username,
-        subscriptions: [{ subscription: "default", expiry: String(user.expiresAt), timeleft: Math.max(0, user.expiresAt - now) }],
+        username: user.username,
+        subscriptions: buildSub(user),
         ip: sess.ip,
         hwid: user.hwid,
         createdate: String(user.createdAt),

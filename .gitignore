@@ -1,0 +1,8 @@
+node_modules/
+ELL-AUTH.apk
+*.apk
+android_app/build/
+android_app/.dart_tool/
+android_app/.flutter-plugins*
+android_app/android/.gradle/
+android_app/android/local.properties

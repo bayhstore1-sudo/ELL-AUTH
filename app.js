@@ -40,6 +40,49 @@ function defaultLocalState() {
   };
 }
 
+function updateSyncBadge(mode, errMsg = "") {
+  const pill = document.getElementById("syncPill");
+  const txt = document.getElementById("syncText");
+  const dot = pill ? pill.querySelector(".sync-dot") : null;
+  if (!txt) return;
+  if (mode === "blobs") {
+    txt.textContent = "Netlify Blobs (Persistent)";
+    pill.title = "Data tersimpan permanen di Netlify Blobs";
+    if (dot) dot.style.background = "#22c55e";
+  } else if (mode === "tmp") {
+    txt.textContent = "Temp /tmp (Not Persistent)";
+    pill.title = errMsg ? `Netlify Blobs gagal: ${errMsg}` : "Server memakai /tmp, data bisa kereset saat cold start!";
+    if (dot) dot.style.background = "#f59e0b";
+  } else {
+    txt.textContent = "Local Preview";
+    pill.title = "Menyimpan sementara di localStorage browser";
+    if (dot) dot.style.background = "#94a3b8";
+  }
+}
+
+function parseDaysLocal(raw, fallback = 30) {
+  if (raw === undefined || raw === null || String(raw).trim() === "") return fallback;
+  const num = Number(String(raw).trim());
+  if (!Number.isFinite(num) || num < 0) return null;
+  return num;
+}
+
+function formatExpiry(exp, nowSec) {
+  const e = Number(exp || 0);
+  if (e === 0) return { dateStr: "Lifetime", leftStr: "Never", isExpired: false };
+  const dateStr = new Date(e * 1000).toLocaleString();
+  const diff = e - nowSec;
+  if (diff <= 0) return { dateStr, leftStr: "Expired", isExpired: true };
+  const d = Math.floor(diff / 86400);
+  const h = Math.floor((diff % 86400) / 3600);
+  const m = Math.floor((diff % 3600) / 60);
+  let leftStr = "";
+  if (d > 0) leftStr = `${d}d ${h}h left`;
+  else if (h > 0) leftStr = `${h}h ${m}m left`;
+  else leftStr = `${Math.max(1, m)}m left`;
+  return { dateStr, leftStr, isExpired: false };
+}
+
 async function apiCall(adminAction, payload = {}) {
   if (!usingLocalFallback) {
     try {
@@ -48,17 +91,31 @@ async function apiCall(adminAction, payload = {}) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ adminAction, ...payload })
       });
-      if (res.ok) {
+      const ct = (res.headers.get("content-type") || "").toLowerCase();
+      if (ct.includes("application/json")) {
         const data = await res.json();
         if (data.state) state = data.state;
-        document.getElementById("syncText").textContent = "Netlify Cloud";
+        updateSyncBadge(data.storage === "blobs" ? "blobs" : "tmp", data.storageError || "");
+        if (data.storage === "tmp" && data.storageError && adminAction === "get_state") {
+          toast("Warning: Netlify Blobs tidak aktif (" + data.storageError + ")", "err");
+        }
         return data;
       }
+      // Non-JSON response (e.g. local static server returning 404 HTML)
+      if (!location.hostname.endsWith("netlify.app") && (location.hostname === "localhost" || location.hostname === "127.0.0.1" || location.protocol === "file:")) {
+        usingLocalFallback = true;
+      } else {
+        return { success: false, message: `API error (HTTP ${res.status})` };
+      }
     } catch (_) {
-      usingLocalFallback = true;
+      if (location.hostname === "localhost" || location.hostname === "127.0.0.1" || location.protocol === "file:") {
+        usingLocalFallback = true;
+      } else {
+        return { success: false, message: "Network error contacting API" };
+      }
     }
   }
-  document.getElementById("syncText").textContent = "Local Preview";
+  updateSyncBadge("local");
   return localFallback(adminAction, payload);
 }
 
@@ -84,12 +141,17 @@ function localFallback(act, p) {
   } else if (act === "delete_app") {
     state.apps = state.apps.filter((x) => x.id !== p.id);
     state.licenses = state.licenses.filter((x) => x.appId !== p.id);
+    state.users = state.users.filter((x) => x.appId !== p.id);
+    state.sessions = state.sessions.filter((x) => x.appId !== p.id);
+    state.vars = state.vars.filter((x) => x.appId !== p.id);
   } else if (act === "create_license") {
-    const cnt = Math.min(50, Math.max(1, parseInt(p.count || 1, 10)));
+    const cnt = Math.min(50, Math.max(1, parseInt(p.count || 1, 10) || 1));
+    const days = parseDaysLocal(p.days, 30);
+    if (days === null) return { success: false, message: "Invalid duration (days must be 0 or higher)" };
     const pfx = (p.prefix || "ELL").toUpperCase();
     const seg = () => Math.random().toString(16).slice(2, 6).toUpperCase();
     for (let i = 0; i < cnt; i++) {
-      state.licenses.push({ id: "lic_" + Math.random().toString(36).slice(2, 9), appId: p.appId, key: `${pfx}-${seg()}-${seg()}-${seg()}`, days: parseInt(p.days || 30, 10), level: parseInt(p.level || 1, 10), used: false, usedBy: "", banned: false });
+      state.licenses.push({ id: "lic_" + Math.random().toString(36).slice(2, 9), appId: p.appId, key: `${pfx}-${seg()}-${seg()}-${seg()}`, days, level: parseInt(p.level || 1, 10) || 1, used: false, usedBy: "", banned: false });
     }
   } else if (act === "delete_license") {
     state.licenses = state.licenses.filter((x) => x.id !== p.id);
@@ -102,14 +164,28 @@ function localFallback(act, p) {
   } else if (act === "delete_user") {
     state.users = state.users.filter((x) => x.id !== p.id);
   } else if (act === "create_user") {
+    const days = parseDaysLocal(p.days, 30);
+    if (days === null) return { success: false, message: "Invalid duration (days must be 0 or higher)" };
     state.users.push({
       id: "usr_" + Math.random().toString(36).slice(2, 9),
       appId: p.appId, username: p.username, hwid: "", ip: "N/A",
-      banned: false, createdAt: now, lastLogin: 0, expiresAt: now + (parseInt(p.days || 30, 10) * 86400)
+      level: parseInt(p.level || 1, 10) || 1, days,
+      banned: false, createdAt: now, lastLogin: 0,
+      expiresAt: days === 0 ? 0 : Math.floor(now + days * 86400)
     });
   } else if (act === "extend_user") {
     const u = state.users.find((x) => x.id === p.id);
-    if (u) u.expiresAt = Math.max(now, u.expiresAt || now) + (parseInt(p.days || 30, 10) * 86400);
+    const days = parseDaysLocal(p.days, 30);
+    if (u && days && days > 0 && u.expiresAt !== 0) {
+      u.expiresAt = Math.floor(Math.max(now, u.expiresAt || now) + days * 86400);
+    }
+  } else if (act === "set_user_expiry") {
+    const u = state.users.find((x) => x.id === p.id);
+    const days = parseDaysLocal(p.days, 30);
+    if (u && days !== null) {
+      u.days = days;
+      u.expiresAt = days === 0 ? 0 : Math.floor(now + days * 86400);
+    }
   } else if (act === "kill_session") {
     state.sessions = state.sessions.filter((x) => x.id !== p.id);
   } else if (act === "set_var") {
@@ -239,7 +315,7 @@ function renderSubTables() {
   document.getElementById("licensesBody").innerHTML = lics.length ? lics.map((l) => `
     <tr>
       <td class="mono">${esc(l.key)}</td>
-      <td>${l.days}d</td>
+      <td>${Number(l.days) === 0 ? "Lifetime" : `${l.days}d`}</td>
       <td>${l.banned ? '<span class="badge-status badge-paused">BANNED</span>' : (l.used ? "Used" : "Unused")}</td>
       <td>${esc(l.usedBy || "-")}</td>
       <td>
@@ -270,8 +346,9 @@ function renderSubTables() {
 
   const grid = document.getElementById("usersGrid");
   grid.innerHTML = pageItems.length ? pageItems.map((u) => {
-    const isExp = u.banned || (u.expiresAt > 0 && nowSec > u.expiresAt);
-    const statusTxt = u.banned ? "Status: Banned" : (isExp ? "Status: Expired" : "Status: Active");
+    const expInfo = formatExpiry(u.expiresAt, nowSec);
+    const isExp = u.banned || expInfo.isExpired;
+    const statusTxt = u.banned ? "Status: Banned" : (expInfo.isExpired ? "Status: Expired" : "Status: Active");
     const createdStr = u.createdAt ? new Date(u.createdAt * 1000).toLocaleString() : "N/A";
     const lastStr = u.lastLogin ? new Date(u.lastLogin * 1000).toLocaleString() : "N/A";
     const chk = selectedUserIds.has(u.id) ? "checked" : "";
@@ -291,14 +368,17 @@ function renderSubTables() {
         <div class="user-meta-grid">
           <div>Created: <span class="val">${esc(createdStr)}</span></div>
           <div class="user-meta-r">Last Login: <span class="val">${esc(lastStr)}</span></div>
+          <div>Expires: <span class="val">${esc(expInfo.dateStr)}</span></div>
+          <div class="user-meta-r">Time Left: <span class="val">${esc(expInfo.leftStr)}</span></div>
           <div>IP: <span class="val">${esc(u.ip || "N/A")}</span></div>
+          <div class="user-meta-r">HWID Locked: <span class="val">${u.hwid ? "Yes" : "No"}</span></div>
+          <div>Level: <span class="val">${esc(u.level || 1)}</span></div>
           <div class="user-meta-r">2FA: <span class="val">Disabled</span></div>
-          <div>Cooldown: <span class="val">N/A</span></div>
-          <div class="user-meta-r">HWID Affected: <span class="val">${u.hwid ? "Yes" : "No"}</span></div>
         </div>
         <div class="user-dropdown ${menuOpen}">
           <button onclick="resetHwid('${u.id}')">Reset HWID</button>
           <button onclick="extendUser('${u.id}')">Extend (+30d)</button>
+          <button onclick="setUserExpiry('${u.id}')">Set Expiry (Days)</button>
           <button onclick="banUser('${u.id}')">${u.banned ? "Unban" : "Ban"}</button>
           <button class="danger" onclick="delUser('${u.id}')">Delete</button>
         </div>
@@ -447,9 +527,23 @@ window.toggleUserMenu = (ev, id) => {
 };
 window.extendUser = async (id) => {
   openUserMenuId = null;
-  await apiCall("extend_user", { id, days: 30 });
+  const res = await apiCall("extend_user", { id, days: 30 });
   renderAll();
-  toast("Extended +30 days");
+  toast(res.success ? (res.message || "Extended +30 days") : (res.message || "Error"), res.success ? "ok" : "err");
+};
+window.setUserExpiry = (id) => {
+  openUserMenuId = null;
+  const u = state.users.find((x) => x.id === id);
+  if (!u) return;
+  openModal("Set Expiry (Days from now)",
+    `<label class="muted" style="font-size:12px">Duration in days for <b>${esc(u.username)}</b> (0 = Lifetime)</label>
+     <input id="mExpDays" class="input-dark full-w" type="number" min="0" step="1" value="${esc(u.days ?? 30)}" placeholder="Days (0 = Lifetime)" />`,
+    `<button class="btn btn-slate" onclick="closeModal()">Cancel</button><button class="btn btn-blue" id="mExpSave">Save Expiry</button>`);
+  document.getElementById("mExpSave").onclick = async () => {
+    const res = await apiCall("set_user_expiry", { id, days: document.getElementById("mExpDays").value });
+    if (!res.success) return toast(res.message || "Invalid days", "err");
+    closeModal(); renderAll(); toast("Expiry updated!");
+  };
 };
 document.addEventListener("click", () => {
   if (openUserMenuId !== null) { openUserMenuId = null; renderSubTables(); }
@@ -473,18 +567,25 @@ document.getElementById("usrCreateBtn").onclick = () => {
   const app = getSelectedApp();
   if (!app) return toast("Select an application first", "err");
   openModal("Create User",
-    `<input id="mUsrName" class="input-dark full-w" placeholder="Username" />
+    `<label class="muted" style="font-size:12px">Username</label>
+     <input id="mUsrName" class="input-dark full-w" placeholder="Username" />
+     <label class="muted" style="font-size:12px">Password</label>
      <input id="mUsrPass" class="input-dark full-w" type="password" placeholder="Password" />
-     <input id="mUsrDays" class="input-dark full-w" type="number" value="30" placeholder="Duration (days)" />`,
+     <label class="muted" style="font-size:12px">Active Duration (Days — 0 = Lifetime)</label>
+     <input id="mUsrDays" class="input-dark full-w" type="number" min="0" step="1" value="30" placeholder="Duration (days)" />
+     <label class="muted" style="font-size:12px">Subscription Level</label>
+     <input id="mUsrLevel" class="input-dark full-w" type="number" min="1" step="1" value="1" placeholder="Level" />`,
     `<button class="btn btn-slate" onclick="closeModal()">Cancel</button><button class="btn btn-green" id="mUsrSave">Create</button>`);
   document.getElementById("mUsrSave").onclick = async () => {
     const res = await apiCall("create_user", {
       appId: app.id,
       username: document.getElementById("mUsrName").value,
       pass: document.getElementById("mUsrPass").value,
-      days: document.getElementById("mUsrDays").value
+      days: document.getElementById("mUsrDays").value,
+      level: document.getElementById("mUsrLevel").value
     });
-    closeModal(); renderAll(); toast(res.success ? "User created!" : (res.message || "Error"), res.success ? "ok" : "err");
+    if (!res.success) return toast(res.message || "Error", "err");
+    closeModal(); renderAll(); toast("User created!");
   };
 };
 document.getElementById("usrExtendSelBtn").onclick = async () => {
