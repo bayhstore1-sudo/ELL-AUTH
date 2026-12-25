@@ -86,14 +86,14 @@ function getBlobStore() {
   if (!getStore) return null;
   try {
     // Support both Netlify Lambda runtime (connectLambda / event.blobs / NETLIFY_BLOBS_CONTEXT)
-    // and explicit siteID + token env vars if configured. Do NOT gate on process.env.NETLIFY,
-    // which is a build-time variable and is often absent at runtime in Netlify Functions.
+    // and explicit siteID + token env vars if configured. Do NOT pass consistency: "strong"
+    // unless uncachedEdgeURL is configured, because Netlify Lambda v1 rejects it.
     const siteID = process.env.NETLIFY_SITE_ID || process.env.SITE_ID;
     const token = process.env.NETLIFY_AUTH_TOKEN || process.env.NETLIFY_TOKEN;
     if (siteID && token) {
-      return getStore({ name: "ellauth", siteID, token, consistency: "strong" });
+      return getStore({ name: "ellauth", siteID, token });
     }
-    return getStore({ name: "ellauth", consistency: "strong" });
+    return getStore("ellauth");
   } catch (err) {
     storageMode = "tmp";
     storageError = err && err.message ? err.message : String(err);
@@ -127,7 +127,7 @@ async function loadState(event) {
   const store = getBlobStore();
   if (store) {
     try {
-      const data = await store.get("db", { type: "json", consistency: "strong" });
+      const data = await store.get("db", { type: "json" });
       storageMode = "blobs";
       if (data && Array.isArray(data.apps)) {
         return normalizeState(data);
