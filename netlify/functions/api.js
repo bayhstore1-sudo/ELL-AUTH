@@ -112,6 +112,8 @@ function isRunningOnNetlify(event) {
   );
 }
 
+let memState = null;
+
 function normalizeState(data) {
   data.licenses = Array.isArray(data.licenses) ? data.licenses : [];
   data.users = Array.isArray(data.users) ? data.users : [];
@@ -119,7 +121,14 @@ function normalizeState(data) {
   data.vars = Array.isArray(data.vars) ? data.vars : [];
   data.admins = Array.isArray(data.admins) ? data.admins : [];
   data.adminSessions = Array.isArray(data.adminSessions) ? data.adminSessions : [];
+  data.updatedAt = Number(data.updatedAt || 0);
   return data;
+}
+
+function pickNewerState(a, b) {
+  if (!a) return b;
+  if (!b) return a;
+  return Number(b.updatedAt || 0) >= Number(a.updatedAt || 0) ? b : a;
 }
 
 async function loadState(event) {
@@ -130,17 +139,27 @@ async function loadState(event) {
       const data = await store.get("db", { type: "json" });
       storageMode = "blobs";
       if (data && Array.isArray(data.apps)) {
-        return normalizeState(data);
+        const blobState = normalizeState(data);
+        // Guard against eventual-consistency edge cache returning an older snapshot
+        // than what this warm Lambda container just wrote.
+        if (memState && Number(memState.updatedAt || 0) > Number(blobState.updatedAt || 0)) {
+          return memState;
+        }
+        memState = blobState;
+        return blobState;
       }
-      const init = defaultState();
+      if (memState) return memState;
+      const init = normalizeState(defaultState());
+      init.updatedAt = Date.now();
+      memState = init;
       await store.setJSON("db", init);
       return init;
     } catch (err) {
       storageMode = "tmp";
       storageError = err && err.message ? err.message : String(err);
       console.error("[ELL-AUTH] Netlify Blobs load failed:", storageError);
-      if (isRunningOnNetlify(event)) {
-        // Still fall back below so the function stays readable, but expose storageError to the UI.
+      if (isRunningOnNetlify(event) && memState) {
+        return memState;
       }
     }
   }
@@ -148,16 +167,21 @@ async function loadState(event) {
     if (fs.existsSync(LOCAL_DB_PATH)) {
       const data = JSON.parse(fs.readFileSync(LOCAL_DB_PATH, "utf8"));
       if (data && Array.isArray(data.apps)) {
-        return normalizeState(data);
+        const localState = normalizeState(data);
+        memState = pickNewerState(memState, localState);
+        return memState;
       }
     }
   } catch (_) {}
-  const init = defaultState();
+  const init = normalizeState(defaultState());
+  init.updatedAt = Date.now();
   await saveState(init);
   return init;
 }
 
 async function saveState(state) {
+  state.updatedAt = Math.max(Date.now(), Number(state.updatedAt || 0) + 1);
+  memState = state;
   const store = getBlobStore();
   if (store) {
     try {
@@ -460,9 +484,22 @@ exports.handler = async (event) => {
     }
 
     if (act === "delete_user") {
-      state.users = state.users.filter((u) => u.id !== input.id);
+      const target = state.users.find((u) => u.id === input.id);
+      if (!target) {
+        return adminRes(404, { success: false, message: "User tidak ditemukan", state });
+      }
+      state.users = state.users.filter((u) => u.id !== target.id);
+      // Kill active client sessions for this deleted user immediately
+      state.sessions = state.sessions.filter(
+        (s) => !(s.appId === target.appId && s.user === target.username)
+      );
+      // Also remove matching license key if this user was created via license login,
+      // so the deleted key cannot silently auto-recreate a brand new user.
+      state.licenses = state.licenses.filter(
+        (l) => !(l.appId === target.appId && l.key === target.username)
+      );
       await saveState(state);
-      return adminRes(200, { success: true, state });
+      return adminRes(200, { success: true, deletedId: target.id, state });
     }
 
     if (act === "create_user") {
@@ -633,6 +670,9 @@ exports.handler = async (event) => {
 
     let user = state.users.find((u) => u.appId === app.id && u.username === key);
     if (!user) {
+      if (lic.used) {
+        return jsonRes(200, { success: false, message: "License already used or user deleted" });
+      }
       const exp = computeExpiry(now, Number(lic.days || 0));
       user = {
         id: "usr_" + randomId(8),

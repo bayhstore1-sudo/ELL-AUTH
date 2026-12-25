@@ -139,16 +139,23 @@ class EllApiService {
     };
   }
 
+  final Map<String, int> _recentlyDeletedUserIds = {};
+
   Future<Map<String, dynamic>> callAdmin(String action, [Map<String, dynamic> payload = const {}]) async {
     if (serverUrl.isEmpty) {
       return _localDemoAction(action, payload);
     }
 
     try {
+      final nowMs = DateTime.now().millisecondsSinceEpoch;
       final res = await http
           .post(
-            Uri.parse(_endpoint),
-            headers: {'Content-Type': 'application/json'},
+            Uri.parse('$_endpoint?t=$nowMs'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Cache-Control': 'no-cache, no-store',
+              'Pragma': 'no-cache',
+            },
             body: jsonEncode({
               'adminAction': action,
               if (token != null) 'token': token,
@@ -162,8 +169,25 @@ class EllApiService {
         storageMode = body['storage'] as String;
       }
       storageError = (body['storageError'] ?? '').toString();
+
+      if (action == 'delete_user' && body['success'] == true) {
+        final delId = (body['deletedId'] ?? payload['id'] ?? '').toString();
+        if (delId.isNotEmpty) {
+          _recentlyDeletedUserIds[delId] = nowMs;
+        }
+      }
+
       if (body['state'] is Map) {
-        state = Map<String, dynamic>.from(body['state'] as Map);
+        final nextState = Map<String, dynamic>.from(body['state'] as Map);
+        // Prune tombstones older than 60s
+        _recentlyDeletedUserIds.removeWhere((_, ts) => nowMs - ts > 60000);
+        if (_recentlyDeletedUserIds.isNotEmpty && nextState['users'] is List) {
+          final filtered = (nextState['users'] as List)
+              .where((u) => !_recentlyDeletedUserIds.containsKey((u is Map ? u['id'] : null)?.toString()))
+              .toList();
+          nextState['users'] = filtered;
+        }
+        state = nextState;
       }
       return body;
     } catch (e) {

@@ -1339,20 +1339,40 @@ class _MainShellState extends State<MainShell> {
                           }
                         }),
                         _miniBtn('Reset HWID', EllColors.goldBright, () async {
-                          await ellApi.callAdmin('reset_hwid', {'id': u['id']});
+                          final res = await ellApi.callAdmin('reset_hwid', {'id': u['id']});
                           setState(() {});
-                          if (mounted) showEllToast(context, 'HWID direset!');
+                          if (mounted) {
+                            showEllToast(
+                              context,
+                              res['success'] == true ? 'HWID direset!' : (res['message']?.toString() ?? 'Gagal reset HWID'),
+                              isError: res['success'] != true,
+                            );
+                          }
                         }),
                         _miniBtn('Set Expiry', const Color(0xFF60A5FA), () => _showSetExpirySheet(u)),
                         _miniBtn(banned ? 'Unban' : 'Ban', EllColors.warning, () async {
-                          await ellApi.callAdmin('ban_user', {'id': u['id']});
+                          final res = await ellApi.callAdmin('ban_user', {'id': u['id']});
                           setState(() {});
-                          if (mounted) showEllToast(context, banned ? 'User di-unban' : 'User di-ban');
+                          if (mounted) {
+                            showEllToast(
+                              context,
+                              res['success'] == true
+                                  ? (banned ? 'User di-unban' : 'User di-ban')
+                                  : (res['message']?.toString() ?? 'Gagal'),
+                              isError: res['success'] != true,
+                            );
+                          }
                         }),
                         _miniBtn('Delete', EllColors.danger, () async {
-                          await ellApi.callAdmin('delete_user', {'id': u['id']});
+                          final res = await ellApi.callAdmin('delete_user', {'id': u['id']});
                           setState(() {});
-                          if (mounted) showEllToast(context, 'User dihapus', isError: true);
+                          if (mounted) {
+                            showEllToast(
+                              context,
+                              res['success'] == true ? 'User dihapus permanen!' : (res['message']?.toString() ?? 'Gagal menghapus user'),
+                              isError: res['success'] != true,
+                            );
+                          }
                         }),
                       ],
                     ),
@@ -1729,11 +1749,14 @@ class _UserDetailScreenState extends State<UserDetailScreen> {
                 label: 'DELETE USER',
                 icon: Icons.delete_outline_rounded,
                 onPressed: () async {
-                  await ellApi.callAdmin('delete_user', {'id': uid});
+                  final res = await ellApi.callAdmin('delete_user', {'id': uid});
                   widget.onUpdated();
-                  if (context.mounted) {
-                    showEllToast(context, 'User dihapus', isError: true);
+                  if (!context.mounted) return;
+                  if (res['success'] == true) {
+                    showEllToast(context, 'User dihapus permanen!');
                     Navigator.pop(context);
+                  } else {
+                    showEllToast(context, res['message']?.toString() ?? 'Gagal menghapus user', isError: true);
                   }
                 },
               ),
