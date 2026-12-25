@@ -87,31 +87,37 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
                       child: Stack(
                         alignment: Alignment.center,
                         children: [
-                          Container(
-                            width: 195,
-                            height: 195,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              boxShadow: [
-                                BoxShadow(
-                                  color: EllColors.gold.withValues(alpha: 0.2),
-                                  blurRadius: 55,
-                                  spreadRadius: 8,
+                          RepaintBoundary(
+                            child: Container(
+                              width: 220,
+                              height: 220,
+                              decoration: const BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: RadialGradient(
+                                  colors: [
+                                    Color(0x38FFB820),
+                                    Color(0x10FFB820),
+                                    Colors.transparent,
+                                  ],
+                                  stops: [0.0, 0.52, 1.0],
                                 ),
-                              ],
+                              ),
                             ),
                           ),
-                          AnimatedBuilder(
-                            animation: _ringCtrl,
-                            builder: (context, _) {
-                              return Transform.rotate(
-                                angle: _ringCtrl.value * 2 * math.pi,
-                                child: CustomPaint(
-                                  size: const Size(224, 224),
-                                  painter: _GoldRingPainter(),
-                                ),
-                              );
-                            },
+                          RepaintBoundary(
+                            child: AnimatedBuilder(
+                              animation: _ringCtrl,
+                              builder: (context, child) {
+                                return Transform.rotate(
+                                  angle: _ringCtrl.value * 2 * math.pi,
+                                  child: child,
+                                );
+                              },
+                              child: CustomPaint(
+                                size: const Size(224, 224),
+                                painter: _GoldRingPainter(),
+                              ),
+                            ),
                           ),
                           Hero(
                             tag: 'ell_logo',
@@ -129,7 +135,7 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
                     const EllBrandTitle(fontSize: 38),
                     const SizedBox(height: 10),
                     AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 280),
+                      duration: const Duration(milliseconds: 240),
                       child: Text(
                         _statusText,
                         key: ValueKey(_statusText),
@@ -142,39 +148,36 @@ class _SplashScreenState extends State<SplashScreen> with TickerProviderStateMix
                       ),
                     ),
                     const SizedBox(height: 22),
-                    SizedBox(
-                      width: 260,
-                      child: Container(
-                        height: 12,
-                        padding: const EdgeInsets.all(2),
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF171920),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(color: EllColors.border),
-                        ),
-                        child: AnimatedBuilder(
-                          animation: _progressCtrl,
-                          builder: (context, _) {
-                            final t = Curves.easeOutCubic.transform(_progressCtrl.value);
-                            return FractionallySizedBox(
-                              alignment: Alignment.centerLeft,
-                              widthFactor: t.clamp(0.08, 1.0),
-                              child: Container(
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(999),
-                                  gradient: const LinearGradient(
-                                    colors: [Color(0xFFFF9510), Color(0xFFFFD85B)],
-                                  ),
-                                  boxShadow: [
-                                    BoxShadow(
-                                      color: EllColors.gold.withValues(alpha: 0.55),
-                                      blurRadius: 12,
-                                    ),
-                                  ],
+                    RepaintBoundary(
+                      child: SizedBox(
+                        width: 260,
+                        child: Container(
+                          height: 12,
+                          padding: const EdgeInsets.all(2),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF171920),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: EllColors.border),
+                          ),
+                          child: AnimatedBuilder(
+                            animation: _progressCtrl,
+                            builder: (context, child) {
+                              final t = Curves.easeOutExpo.transform(_progressCtrl.value);
+                              return FractionallySizedBox(
+                                alignment: Alignment.centerLeft,
+                                widthFactor: t.clamp(0.08, 1.0),
+                                child: child,
+                              );
+                            },
+                            child: Container(
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(999),
+                                gradient: const LinearGradient(
+                                  colors: [Color(0xFFFF9510), Color(0xFFFFD85B)],
                                 ),
                               ),
-                            );
-                          },
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -196,19 +199,26 @@ class _GoldRingPainter extends CustomPainter {
     final radius = size.width / 2 - 8;
 
     final trackPaint = Paint()
-      ..color = Colors.white.withValues(alpha: 0.1)
+      ..color = Colors.white.withValues(alpha: 0.09)
       ..style = PaintingStyle.stroke
-      ..strokeWidth = 6;
+      ..strokeWidth = 5.5;
     canvas.drawCircle(center, radius, trackPaint);
 
     final rect = Rect.fromCircle(center: center, radius: radius);
-    final glowPaint = Paint()
-      ..color = EllColors.gold.withValues(alpha: 0.35)
+    // Lightweight multi-stroke glow (zero MaskFilter.blur stall)
+    final outerGlow = Paint()
+      ..color = EllColors.gold.withValues(alpha: 0.16)
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
-      ..strokeWidth = 11
-      ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7);
-    canvas.drawArc(rect, -math.pi / 2, math.pi * 1.18, false, glowPaint);
+      ..strokeWidth = 14;
+    canvas.drawArc(rect, -math.pi / 2, math.pi * 1.18, false, outerGlow);
+
+    final midGlow = Paint()
+      ..color = EllColors.gold.withValues(alpha: 0.30)
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 9;
+    canvas.drawArc(rect, -math.pi / 2, math.pi * 1.18, false, midGlow);
 
     final arcPaint = Paint()
       ..shader = const SweepGradient(
@@ -221,7 +231,7 @@ class _GoldRingPainter extends CustomPainter {
       ).createShader(rect)
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round
-      ..strokeWidth = 5.5;
+      ..strokeWidth = 5.0;
     canvas.drawArc(rect, -math.pi / 2, math.pi * 1.18, false, arcPaint);
   }
 

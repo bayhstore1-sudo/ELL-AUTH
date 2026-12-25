@@ -591,19 +591,24 @@ class _MainShellState extends State<MainShell> {
                   backgroundColor: EllColors.card,
                   onRefresh: _refresh,
                   child: AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 300),
-                    switchInCurve: Curves.easeOutCubic,
+                    duration: const Duration(milliseconds: 240),
+                    switchInCurve: Curves.easeOutExpo,
                     switchOutCurve: Curves.easeInCubic,
                     transitionBuilder: (child, anim) {
                       final dir = _tab >= _prevTab ? 1.0 : -1.0;
-                      return FadeTransition(
-                        opacity: anim,
-                        child: SlideTransition(
-                          position: Tween<Offset>(
-                            begin: Offset(0.06 * dir, 0),
-                            end: Offset.zero,
-                          ).animate(anim),
-                          child: child,
+                      return RepaintBoundary(
+                        child: FadeTransition(
+                          opacity: anim,
+                          child: SlideTransition(
+                            position: Tween<Offset>(
+                              begin: Offset(0.045 * dir, 0),
+                              end: Offset.zero,
+                            ).animate(anim),
+                            child: ScaleTransition(
+                              scale: Tween<double>(begin: 0.985, end: 1.0).animate(anim),
+                              child: child,
+                            ),
+                          ),
                         ),
                       );
                     },
@@ -772,50 +777,54 @@ class _MainShellState extends State<MainShell> {
           crossAxisSpacing: 10,
           childAspectRatio: 2.15,
           children: [
-            _statCard('Total Apps', '${apps.length}', Icons.apps_rounded, EllColors.gold),
-            _statCard('Active Apps', '$activeCount', Icons.check_circle_rounded, EllColors.success),
-            _statCard('Total Users', '${users.length}', Icons.people_alt_rounded, EllColors.goldBright),
-            _statCard('Sessions', '${sessions.length}', Icons.bolt_rounded, const Color(0xFF60A5FA)),
+            EllFadeSlide(index: 0, child: _statCard('Total Apps', '${apps.length}', Icons.apps_rounded, EllColors.gold)),
+            EllFadeSlide(index: 1, child: _statCard('Active Apps', '$activeCount', Icons.check_circle_rounded, EllColors.success)),
+            EllFadeSlide(index: 2, child: _statCard('Total Users', '${users.length}', Icons.people_alt_rounded, EllColors.goldBright)),
+            EllFadeSlide(index: 3, child: _statCard('Sessions', '${sessions.length}', Icons.bolt_rounded, const Color(0xFF60A5FA))),
           ],
         ),
         if (activeApp != null) ...[
           const SizedBox(height: 16),
-          EllGlassCard(
-            borderColor: EllColors.gold.withValues(alpha: 0.35),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    const Icon(Icons.code_rounded, color: EllColors.gold, size: 19),
-                    const SizedBox(width: 8),
-                    const Text('Credentials', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
-                    const Spacer(),
-                    TextButton.icon(
-                      onPressed: () {
-                        final snippet =
-                            'name: "${activeApp['name']}", ownerid: "${activeApp['ownerid']}", version: "${activeApp['version']}"';
-                        _copy(snippet, 'Credentials');
-                      },
-                      icon: const Icon(Icons.copy_rounded, size: 16, color: EllColors.gold),
-                      label: const Text('Copy', style: TextStyle(color: EllColors.gold)),
+          EllFadeSlide(
+            index: 2,
+            child: EllGlassCard(
+              borderColor: EllColors.gold.withValues(alpha: 0.35),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      const Icon(Icons.code_rounded, color: EllColors.gold, size: 19),
+                      const SizedBox(width: 8),
+                      const Text('Credentials', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 15)),
+                      const Spacer(),
+                      TextButton.icon(
+                        onPressed: () {
+                          final base = ellApi.serverUrl.isEmpty ? EllApiService.defaultServerUrl : ellApi.serverUrl;
+                          final snippet =
+                              'baseUrl: "$base/api/1.2/", name: "${activeApp['name']}", ownerid: "${activeApp['ownerid']}", version: "${activeApp['version']}"';
+                          _copy(snippet, 'Credentials');
+                        },
+                        icon: const Icon(Icons.copy_rounded, size: 16, color: EllColors.gold),
+                        label: const Text('Copy', style: TextStyle(color: EllColors.gold)),
+                      ),
+                    ],
+                  ),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFF090A0E),
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: EllColors.border),
                     ),
-                  ],
-                ),
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF090A0E),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: EllColors.border),
+                    child: Text(
+                      'baseUrl: "${ellApi.serverUrl.isEmpty ? EllApiService.defaultServerUrl : ellApi.serverUrl}/api/1.2/"\nname: "${activeApp['name']}"\nownerid: "${activeApp['ownerid']}"\nversion: "${activeApp['version']}"',
+                      style: const TextStyle(fontFamily: 'monospace', fontSize: 12.2, color: EllColors.goldBright, height: 1.5),
+                    ),
                   ),
-                  child: Text(
-                    'name: "${activeApp['name']}"\nownerid: "${activeApp['ownerid']}"\nversion: "${activeApp['version']}"',
-                    style: const TextStyle(fontFamily: 'monospace', fontSize: 12.5, color: EllColors.goldBright, height: 1.5),
-                  ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ],

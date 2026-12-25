@@ -19,8 +19,8 @@ namespace EllAuth
 {
     public class api
     {
-        // Replace with your deployed Netlify URL!
-        public static string BaseUrl = "https://YOUR-SITE-NAME.netlify.app/api/1.2/";
+        // Live ELL Auth Netlify API URL
+        public static string BaseUrl = "https://ell-auth.netlify.app/api/1.2/";
 
         public string name, ownerid, version;
         private string sessionid;

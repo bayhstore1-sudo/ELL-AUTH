@@ -59,25 +59,31 @@ class EllBackground extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      decoration: const BoxDecoration(
-        color: EllColors.bg,
-        gradient: RadialGradient(
-          center: Alignment(0.0, -0.78),
-          radius: 1.05,
-          colors: [
-            Color(0x33FFB820),
-            Color(0x142A2310),
-            EllColors.bg,
-          ],
-          stops: [0.0, 0.42, 1.0],
+    return Stack(
+      children: [
+        const Positioned.fill(
+          child: RepaintBoundary(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: EllColors.bg,
+                gradient: RadialGradient(
+                  center: Alignment(0.0, -0.78),
+                  radius: 1.05,
+                  colors: [
+                    Color(0x33FFB820),
+                    Color(0x142A2310),
+                    EllColors.bg,
+                  ],
+                  stops: [0.0, 0.42, 1.0],
+                ),
+              ),
+            ),
+          ),
         ),
-      ),
-      child: Stack(
-        children: [
-          Positioned(
-            right: -90,
-            top: 120,
+        Positioned(
+          right: -90,
+          top: 120,
+          child: RepaintBoundary(
             child: Container(
               width: 220,
               height: 220,
@@ -92,9 +98,11 @@ class EllBackground extends StatelessWidget {
               ),
             ),
           ),
-          Positioned(
-            left: -80,
-            bottom: -60,
+        ),
+        Positioned(
+          left: -80,
+          bottom: -60,
+          child: RepaintBoundary(
             child: Container(
               width: 240,
               height: 240,
@@ -109,9 +117,9 @@ class EllBackground extends StatelessWidget {
               ),
             ),
           ),
-          child,
-        ],
-      ),
+        ),
+        child,
+      ],
     );
   }
 }
@@ -441,34 +449,36 @@ class _EllPillInputState extends State<EllPillInput> {
   }
 }
 
-/// Smooth cinematic route transition (fade + slide + slight scale).
+/// Smooth, lightweight 60-120fps route transition (GPU fade + slide + slight scale).
 class EllPageRoute<T> extends PageRouteBuilder<T> {
   final Widget page;
   final Offset beginOffset;
 
   EllPageRoute({
     required this.page,
-    this.beginOffset = const Offset(0.08, 0.0),
+    this.beginOffset = const Offset(0.06, 0.0),
   }) : super(
-          transitionDuration: const Duration(milliseconds: 380),
-          reverseTransitionDuration: const Duration(milliseconds: 280),
+          transitionDuration: const Duration(milliseconds: 300),
+          reverseTransitionDuration: const Duration(milliseconds: 220),
           pageBuilder: (context, animation, secondaryAnimation) => page,
           transitionsBuilder: (context, animation, secondaryAnimation, child) {
             final curved = CurvedAnimation(
               parent: animation,
-              curve: Curves.easeOutCubic,
+              curve: Curves.easeOutExpo,
               reverseCurve: Curves.easeInCubic,
             );
-            return FadeTransition(
-              opacity: curved,
-              child: SlideTransition(
-                position: Tween<Offset>(
-                  begin: beginOffset,
-                  end: Offset.zero,
-                ).animate(curved),
-                child: ScaleTransition(
-                  scale: Tween<double>(begin: 0.96, end: 1.0).animate(curved),
-                  child: child,
+            return RepaintBoundary(
+              child: FadeTransition(
+                opacity: curved,
+                child: SlideTransition(
+                  position: Tween<Offset>(
+                    begin: beginOffset,
+                    end: Offset.zero,
+                  ).animate(curved),
+                  child: ScaleTransition(
+                    scale: Tween<double>(begin: 0.97, end: 1.0).animate(curved),
+                    child: child,
+                  ),
                 ),
               ),
             );
@@ -513,6 +523,7 @@ void showEllToast(BuildContext context, String msg, {bool isError = false}) {
   );
 }
 
+/// Crisp dark metallic card without expensive BackdropFilter blur (60-120fps smooth scrolling).
 class EllGlassCard extends StatelessWidget {
   final Widget child;
   final EdgeInsetsGeometry padding;
@@ -527,23 +538,58 @@ class EllGlassCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(18),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 10, sigmaY: 10),
-        child: Container(
-          padding: padding,
-          decoration: BoxDecoration(
-            color: EllColors.card.withValues(alpha: 0.88),
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: borderColor ?? EllColors.border,
-              width: 1.0,
-            ),
+    return RepaintBoundary(
+      child: Container(
+        padding: padding,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(18),
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              Color(0xF0191C26),
+              Color(0xF0111319),
+            ],
           ),
-          child: child,
+          border: Border.all(
+            color: borderColor ?? EllColors.border,
+            width: 1.0,
+          ),
         ),
+        child: child,
       ),
+    );
+  }
+}
+
+/// Lightweight staggered entrance animation (GPU opacity + translate).
+class EllFadeSlide extends StatelessWidget {
+  final Widget child;
+  final int index;
+
+  const EllFadeSlide({
+    super.key,
+    required this.child,
+    this.index = 0,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final delayMs = (index * 35).clamp(0, 210);
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0.0, end: 1.0),
+      duration: Duration(milliseconds: 260 + delayMs),
+      curve: Curves.easeOutCubic,
+      builder: (context, v, c) {
+        return Opacity(
+          opacity: v,
+          child: Transform.translate(
+            offset: Offset(0, (1.0 - v) * 14),
+            child: c,
+          ),
+        );
+      },
+      child: child,
     );
   }
 }

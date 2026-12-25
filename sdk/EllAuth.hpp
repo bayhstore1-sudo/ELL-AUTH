@@ -11,7 +11,7 @@ namespace EllAuth {
     class api {
     public:
         std::string name, ownerid, version;
-        std::wstring host = L"YOUR-SITE-NAME.netlify.app";
+        std::wstring host = L"ell-auth.netlify.app";
         std::wstring path = L"/api/1.2/";
         std::string sessionid;
         struct { bool success = false; std::string message; } response;

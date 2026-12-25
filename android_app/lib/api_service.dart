@@ -3,12 +3,13 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 
 class EllApiService {
+  static const defaultServerUrl = 'https://ell-auth.netlify.app';
   static const _prefUrl = 'ell_server_url';
   static const _prefToken = 'ell_admin_token';
   static const _prefAdmin = 'ell_admin_user';
   static const _prefDemoMode = 'ell_demo_mode';
 
-  String serverUrl = '';
+  String serverUrl = defaultServerUrl;
   String? token;
   Map<String, dynamic>? admin;
   String storageMode = 'offline'; // blobs | tmp | offline
@@ -27,7 +28,8 @@ class EllApiService {
 
   Future<void> init() async {
     final prefs = await SharedPreferences.getInstance();
-    serverUrl = prefs.getString(_prefUrl) ?? '';
+    final saved = prefs.getString(_prefUrl);
+    serverUrl = (saved == null || saved.trim().isEmpty) ? defaultServerUrl : saved.trim();
     token = prefs.getString(_prefToken);
     final admStr = prefs.getString(_prefAdmin);
     if (admStr != null && admStr.isNotEmpty) {
@@ -42,14 +44,13 @@ class EllApiService {
   }
 
   Future<void> setServerUrl(String url) async {
-    final clean = url.trim().replaceAll(RegExp(r'/+$'), '');
+    final raw = url.trim().replaceAll(RegExp(r'/+$'), '');
+    final clean = raw.isEmpty ? defaultServerUrl : raw;
     serverUrl = clean;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_prefUrl, clean);
-    if (clean.isNotEmpty) {
-      demoMode = false;
-      await prefs.setBool(_prefDemoMode, false);
-    }
+    demoMode = false;
+    await prefs.setBool(_prefDemoMode, false);
   }
 
   String get _endpoint => '$serverUrl/.netlify/functions/api';
