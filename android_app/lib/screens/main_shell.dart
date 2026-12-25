@@ -16,7 +16,34 @@ class _MainShellState extends State<MainShell> {
   int _prevTab = 0;
   bool _refreshing = false;
   String _userFilter = 'ALL'; // ALL | ACTIVE | EXPIRED
+  String _credLang = 'csharp'; // csharp | cpp | python
   final _userSearchCtrl = TextEditingController();
+
+  String _buildCredSnippet(Map<String, dynamic> app) {
+    final name = (app['name'] ?? '').toString();
+    final ownerid = (app['ownerid'] ?? '').toString();
+    final version = (app['version'] ?? '1.0').toString();
+    if (_credLang == 'cpp') {
+      return 'EllAuth::api KeyAuthApp(\n'
+          '    "$name",\n'
+          '    "$ownerid",\n'
+          '    "$version"\n'
+          ');';
+    }
+    if (_credLang == 'python') {
+      return 'keyauthapp = api(\n'
+          '    name="$name",\n'
+          '    ownerid="$ownerid",\n'
+          '    version="$version"\n'
+          ')';
+    }
+    return 'public static api KeyAuthApp = new api(\n'
+        '    name: "$name",\n'
+        '    ownerid: "$ownerid",\n'
+        '    version: "$version"\n'
+        '    //path: @"Your_Path_Here"\n'
+        ');';
+  }
 
   @override
   void initState() {
@@ -800,28 +827,81 @@ class _MainShellState extends State<MainShell> {
                       const Spacer(),
                       TextButton.icon(
                         onPressed: () {
-                          final base = ellApi.serverUrl.isEmpty ? EllApiService.defaultServerUrl : ellApi.serverUrl;
-                          final snippet =
-                              'baseUrl: "$base/api/1.2/", name: "${activeApp['name']}", ownerid: "${activeApp['ownerid']}", version: "${activeApp['version']}"';
-                          _copy(snippet, 'Credentials');
+                          final snippet = _buildCredSnippet(activeApp);
+                          final label = _credLang == 'cpp' ? 'C++' : (_credLang == 'python' ? 'Python' : 'C#');
+                          _copy(snippet, 'Credentials ($label)');
                         },
                         icon: const Icon(Icons.copy_rounded, size: 16, color: EllColors.gold),
                         label: const Text('Copy', style: TextStyle(color: EllColors.gold)),
                       ),
                     ],
                   ),
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(12),
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF090A0E),
-                      borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: EllColors.border),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      for (final lang in const [
+                        ('csharp', 'C#'),
+                        ('cpp', 'C++'),
+                        ('python', 'Python'),
+                      ])
+                        Padding(
+                          padding: const EdgeInsets.only(right: 8),
+                          child: GestureDetector(
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              setState(() => _credLang = lang.$1);
+                            },
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 180),
+                              curve: Curves.easeOutCubic,
+                              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                              decoration: BoxDecoration(
+                                color: _credLang == lang.$1 ? EllColors.gold : EllColors.bgElevated,
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: _credLang == lang.$1 ? EllColors.goldBright : EllColors.border,
+                                ),
+                              ),
+                              child: Text(
+                                lang.$2,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: _credLang == lang.$1 ? Colors.black : EllColors.textMuted,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 180),
+                    child: Container(
+                      key: ValueKey('${activeApp['id']}_$_credLang'),
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF090A0E),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: EllColors.border),
+                      ),
+                      child: SelectableText(
+                        _buildCredSnippet(activeApp),
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 12.2,
+                          color: EllColors.goldBright,
+                          height: 1.5,
+                        ),
+                      ),
                     ),
-                    child: Text(
-                      'baseUrl: "${ellApi.serverUrl.isEmpty ? EllApiService.defaultServerUrl : ellApi.serverUrl}/api/1.2/"\nname: "${activeApp['name']}"\nownerid: "${activeApp['ownerid']}"\nversion: "${activeApp['version']}"',
-                      style: const TextStyle(fontFamily: 'monospace', fontSize: 12.2, color: EllColors.goldBright, height: 1.5),
-                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'SDK default: ${ellApi.serverUrl.isEmpty ? EllApiService.defaultServerUrl : ellApi.serverUrl}/api/1.2/',
+                    style: const TextStyle(fontSize: 11, color: EllColors.textMuted),
                   ),
                 ],
               ),
