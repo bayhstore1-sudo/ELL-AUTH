@@ -371,14 +371,15 @@ function renderSubTables() {
           <div>Expires: <span class="val">${esc(expInfo.dateStr)}</span></div>
           <div class="user-meta-r">Time Left: <span class="val">${esc(expInfo.leftStr)}</span></div>
           <div>IP: <span class="val">${esc(u.ip || "N/A")}</span></div>
-          <div class="user-meta-r">HWID Locked: <span class="val">${u.hwid ? "Yes" : "No"}</span></div>
-          <div>Level: <span class="val">${esc(u.level || 1)}</span></div>
+          <div class="user-meta-r">HWID Bound: <span class="val">${u.hwid ? "Yes" : "No"}</span></div>
+          <div>LOCK HWID: <span class="val">${u.lockHwid === false ? "OFF" : "ON"}</span></div>
           <div class="user-meta-r">2FA: <span class="val">Disabled</span></div>
         </div>
         <div class="user-dropdown ${menuOpen}">
           <button onclick="resetHwid('${u.id}')">Reset HWID</button>
+          <button onclick="toggleHwidLock('${u.id}')">${u.lockHwid === false ? "Enable" : "Disable"} LOCK HWID</button>
           <button onclick="extendUser('${u.id}')">Extend (+30d)</button>
-          <button onclick="setUserExpiry('${u.id}')">Set Expiry (Days)</button>
+          <button onclick="setUserExpiry('${u.id}')">Set Expiry</button>
           <button onclick="banUser('${u.id}')">${u.banned ? "Unban" : "Ban"}</button>
           <button class="danger" onclick="delUser('${u.id}')">Delete</button>
         </div>
@@ -531,17 +532,30 @@ window.extendUser = async (id) => {
   renderAll();
   toast(res.success ? (res.message || "Extended +30 days") : (res.message || "Error"), res.success ? "ok" : "err");
 };
+window.toggleHwidLock = async (id) => {
+  openUserMenuId = null;
+  const res = await apiCall("toggle_hwid_lock", { id });
+  renderAll();
+  const isOn = res.user ? res.user.lockHwid !== false : true;
+  toast(`LOCK HWID: ${isOn ? "ON" : "OFF"}`);
+};
 window.setUserExpiry = (id) => {
   openUserMenuId = null;
   const u = state.users.find((x) => x.id === id);
   if (!u) return;
-  openModal("Set Expiry (Days from now)",
-    `<label class="muted" style="font-size:12px">Duration in days for <b>${esc(u.username)}</b> (0 = Lifetime)</label>
-     <input id="mExpDays" class="input-dark full-w" type="number" min="0" step="1" value="${esc(u.days ?? 30)}" placeholder="Days (0 = Lifetime)" />`,
+  openModal("Set Expiry",
+    `<label class="muted" style="font-size:12px">User: <b>${esc(u.username)}</b></label>
+     <select id="mExpUnit" class="input-dark full-w">
+       <option value="day" ${u.durationUnit === "hour" ? "" : "selected"}>Day Only</option>
+       <option value="hour" ${u.durationUnit === "hour" ? "selected" : ""}>Hour Only</option>
+     </select>
+     <input id="mExpVal" class="input-dark full-w" type="number" min="0" step="1" value="" placeholder="Isi jumlah hari/jam (0 = Lifetime)" />`,
     `<button class="btn btn-slate" onclick="closeModal()">Cancel</button><button class="btn btn-blue" id="mExpSave">Save Expiry</button>`);
   document.getElementById("mExpSave").onclick = async () => {
-    const res = await apiCall("set_user_expiry", { id, days: document.getElementById("mExpDays").value });
-    if (!res.success) return toast(res.message || "Invalid days", "err");
+    const unit = document.getElementById("mExpUnit").value;
+    const val = document.getElementById("mExpVal").value;
+    const res = await apiCall("set_user_expiry", { id, durationUnit: unit, durationValue: val });
+    if (!res.success) return toast(res.message || "Durasi tidak valid", "err");
     closeModal(); renderAll(); toast("Expiry updated!");
   };
 };
@@ -571,18 +585,30 @@ document.getElementById("usrCreateBtn").onclick = () => {
      <input id="mUsrName" class="input-dark full-w" placeholder="Username" />
      <label class="muted" style="font-size:12px">Password</label>
      <input id="mUsrPass" class="input-dark full-w" type="password" placeholder="Password" />
-     <label class="muted" style="font-size:12px">Active Duration (Days — 0 = Lifetime)</label>
-     <input id="mUsrDays" class="input-dark full-w" type="number" min="0" step="1" value="30" placeholder="Duration (days)" />
-     <label class="muted" style="font-size:12px">Subscription Level</label>
-     <input id="mUsrLevel" class="input-dark full-w" type="number" min="1" step="1" value="1" placeholder="Level" />`,
+     <label class="muted" style="font-size:12px">Duration Type</label>
+     <select id="mUsrUnit" class="input-dark full-w">
+       <option value="day">Day Only</option>
+       <option value="hour">Hour Only</option>
+     </select>
+     <input id="mUsrVal" class="input-dark full-w" type="number" min="0" step="1" value="" placeholder="Isi jumlah hari (0 = Lifetime)" />
+     <label class="toggle-row" style="margin-top:6px;margin-bottom:0">
+       <input type="checkbox" id="mUsrLockHwid" checked />
+       <span class="toggle-slider"></span>
+       <span>LOCK HWID (ON = 1 Komputer, OFF = Bebas)</span>
+     </label>`,
     `<button class="btn btn-slate" onclick="closeModal()">Cancel</button><button class="btn btn-green" id="mUsrSave">Create</button>`);
+  document.getElementById("mUsrUnit").onchange = (e) => {
+    document.getElementById("mUsrVal").placeholder =
+      e.target.value === "hour" ? "Isi jumlah jam (0 = Lifetime)" : "Isi jumlah hari (0 = Lifetime)";
+  };
   document.getElementById("mUsrSave").onclick = async () => {
     const res = await apiCall("create_user", {
       appId: app.id,
       username: document.getElementById("mUsrName").value,
       pass: document.getElementById("mUsrPass").value,
-      days: document.getElementById("mUsrDays").value,
-      level: document.getElementById("mUsrLevel").value
+      durationUnit: document.getElementById("mUsrUnit").value,
+      durationValue: document.getElementById("mUsrVal").value,
+      lockHwid: document.getElementById("mUsrLockHwid").checked
     });
     if (!res.success) return toast(res.message || "Error", "err");
     closeModal(); renderAll(); toast("User created!");

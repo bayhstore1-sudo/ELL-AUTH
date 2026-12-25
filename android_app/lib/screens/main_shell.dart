@@ -282,60 +282,166 @@ class _MainShellState extends State<MainShell> {
     }
     final userCtrl = TextEditingController();
     final passCtrl = TextEditingController();
-    final daysCtrl = TextEditingController(text: '30');
-    final lvlCtrl = TextEditingController(text: '1');
+    final durationCtrl = TextEditingController(); // Dibiarkan kosong agar diisi sendiri
+    String durationUnit = 'day'; // 'day' | 'hour'
+    bool lockHwid = true;
+
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: EllColors.card,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(20, 18, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('Create User • ${app['name']}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-              const SizedBox(height: 14),
-              EllPillInput(controller: userCtrl, hint: 'Username', icon: Icons.person_outline_rounded),
-              const SizedBox(height: 10),
-              EllPillInput(controller: passCtrl, hint: 'Password', icon: Icons.lock_outline_rounded, obscure: true),
-              const SizedBox(height: 10),
-              EllPillInput(
-                controller: daysCtrl,
-                hint: 'Durasi Hari (0 = Lifetime)',
-                icon: Icons.timer_outlined,
-                keyboardType: TextInputType.number,
-              ),
-              const SizedBox(height: 10),
-              EllPillInput(
-                controller: lvlCtrl,
-                hint: 'Subscription Level (1)',
-                icon: Icons.military_tech_outlined,
-                keyboardType: TextInputType.number,
-              ),
-              const SizedBox(height: 18),
-              EllGoldButton(
-                label: 'CREATE USER',
-                onPressed: () async {
-                  final res = await ellApi.callAdmin('create_user', {
-                    'appId': app['id'],
-                    'username': userCtrl.text.trim(),
-                    'pass': passCtrl.text,
-                    'days': daysCtrl.text.trim(),
-                    'level': lvlCtrl.text.trim(),
-                  });
-                  if (ctx.mounted) Navigator.pop(ctx);
-                  if (!mounted) return;
-                  if (res['success'] == true) {
-                    showEllToast(context, 'User berhasil ditambahkan!');
-                  } else {
-                    showEllToast(context, res['message']?.toString() ?? 'Gagal membuat user', isError: true);
-                  }
-                  setState(() {});
-                },
-              ),
-            ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Padding(
+          padding: EdgeInsets.fromLTRB(20, 18, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('Create User • ${app['name']}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+                const SizedBox(height: 14),
+                EllPillInput(controller: userCtrl, hint: 'Username', icon: Icons.person_outline_rounded),
+                const SizedBox(height: 10),
+                EllPillInput(controller: passCtrl, hint: 'Password', icon: Icons.lock_outline_rounded, obscure: true),
+                const SizedBox(height: 14),
+                const Text('Durasi Aktif', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: EllColors.textMuted)),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    for (final opt in const [('day', 'Day Only'), ('hour', 'Hour Only')])
+                      Expanded(
+                        child: Padding(
+                          padding: EdgeInsets.only(right: opt.$1 == 'day' ? 8 : 0),
+                          child: GestureDetector(
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              setSheet(() => durationUnit = opt.$1);
+                            },
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 200),
+                              curve: Curves.easeOutCubic,
+                              padding: const EdgeInsets.symmetric(vertical: 11),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(999),
+                                color: durationUnit == opt.$1 ? EllColors.gold : EllColors.bgElevated,
+                                border: Border.all(
+                                  color: durationUnit == opt.$1 ? EllColors.goldBright : EllColors.border,
+                                ),
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                opt.$2,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w800,
+                                  color: durationUnit == opt.$1 ? Colors.black : EllColors.textMuted,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                EllPillInput(
+                  controller: durationCtrl,
+                  hint: durationUnit == 'hour'
+                      ? 'Isi jumlah jam (0 = Lifetime)'
+                      : 'Isi jumlah hari (0 = Lifetime)',
+                  icon: durationUnit == 'hour' ? Icons.schedule_rounded : Icons.calendar_today_rounded,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                ),
+                const SizedBox(height: 14),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: EllColors.bgElevated,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: lockHwid ? EllColors.gold.withValues(alpha: 0.55) : EllColors.border,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        lockHwid ? Icons.phonelink_lock_rounded : Icons.lock_open_rounded,
+                        color: lockHwid ? EllColors.gold : EllColors.textMuted,
+                        size: 22,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              lockHwid ? 'LOCK HWID: ON' : 'LOCK HWID: OFF',
+                              style: TextStyle(
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
+                                color: lockHwid ? EllColors.goldBright : EllColors.textPrimary,
+                              ),
+                            ),
+                            Text(
+                              lockHwid
+                                  ? 'Hanya bisa dipakai 1 komputer (mengunci HWID)'
+                                  : 'Bebas dipakai semua orang tanpa lock 1 komputer',
+                              style: const TextStyle(fontSize: 11.2, color: EllColors.textMuted),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Switch(
+                        value: lockHwid,
+                        activeThumbColor: Colors.black,
+                        activeTrackColor: EllColors.gold,
+                        inactiveThumbColor: EllColors.textMuted,
+                        inactiveTrackColor: EllColors.border,
+                        onChanged: (v) {
+                          HapticFeedback.selectionClick();
+                          setSheet(() => lockHwid = v);
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+                EllGoldButton(
+                  label: 'CREATE USER',
+                  onPressed: () async {
+                    final rawVal = durationCtrl.text.trim();
+                    if (userCtrl.text.trim().isEmpty) {
+                      showEllToast(context, 'Username wajib diisi', isError: true);
+                      return;
+                    }
+                    if (rawVal.isEmpty) {
+                      showEllToast(
+                        context,
+                        durationUnit == 'hour' ? 'Isi jumlah jam terlebih dahulu!' : 'Isi jumlah hari terlebih dahulu!',
+                        isError: true,
+                      );
+                      return;
+                    }
+                    final res = await ellApi.callAdmin('create_user', {
+                      'appId': app['id'],
+                      'username': userCtrl.text.trim(),
+                      'pass': passCtrl.text,
+                      'durationUnit': durationUnit,
+                      'durationValue': rawVal,
+                      'lockHwid': lockHwid,
+                    });
+                    if (ctx.mounted) Navigator.pop(ctx);
+                    if (!mounted) return;
+                    if (res['success'] == true) {
+                      showEllToast(context, 'User berhasil ditambahkan!');
+                    } else {
+                      showEllToast(context, res['message']?.toString() ?? 'Gagal membuat user', isError: true);
+                    }
+                    setState(() {});
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -343,46 +449,87 @@ class _MainShellState extends State<MainShell> {
   }
 
   void _showSetExpirySheet(Map<String, dynamic> user) {
-    final daysCtrl = TextEditingController(text: (user['days'] ?? '30').toString());
+    final durationCtrl = TextEditingController(); // Kosong agar user isi sendiri
+    String durationUnit = (user['durationUnit'] == 'hour') ? 'hour' : 'day';
     showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: EllColors.card,
-      builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(20, 18, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text('Set Expiry • ${user['username']}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 6),
-            const Text('Masukkan jumlah hari dari sekarang (0 = Lifetime).', style: TextStyle(color: EllColors.textMuted, fontSize: 13)),
-            const SizedBox(height: 14),
-            EllPillInput(
-              controller: daysCtrl,
-              hint: 'Days (0 = Lifetime)',
-              icon: Icons.event_available_rounded,
-              keyboardType: TextInputType.number,
-            ),
-            const SizedBox(height: 16),
-            EllGoldButton(
-              label: 'SIMPAN EXPIRY',
-              onPressed: () async {
-                final res = await ellApi.callAdmin('set_user_expiry', {
-                  'id': user['id'],
-                  'days': daysCtrl.text.trim(),
-                });
-                if (ctx.mounted) Navigator.pop(ctx);
-                if (!mounted) return;
-                showEllToast(
-                  context,
-                  res['success'] == true ? 'Expiry diperbarui!' : (res['message']?.toString() ?? 'Gagal'),
-                  isError: res['success'] != true,
-                );
-                setState(() {});
-              },
-            ),
-          ],
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheet) => Padding(
+          padding: EdgeInsets.fromLTRB(20, 18, 20, MediaQuery.of(ctx).viewInsets.bottom + 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Set Expiry • ${user['username']}', style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700)),
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  for (final opt in const [('day', 'Day Only'), ('hour', 'Hour Only')])
+                    Expanded(
+                      child: Padding(
+                        padding: EdgeInsets.only(right: opt.$1 == 'day' ? 8 : 0),
+                        child: GestureDetector(
+                          onTap: () => setSheet(() => durationUnit = opt.$1),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            padding: const EdgeInsets.symmetric(vertical: 10),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(999),
+                              color: durationUnit == opt.$1 ? EllColors.gold : EllColors.bgElevated,
+                              border: Border.all(
+                                color: durationUnit == opt.$1 ? EllColors.goldBright : EllColors.border,
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              opt.$2,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w800,
+                                color: durationUnit == opt.$1 ? Colors.black : EllColors.textMuted,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              EllPillInput(
+                controller: durationCtrl,
+                hint: durationUnit == 'hour' ? 'Isi jumlah jam (0 = Lifetime)' : 'Isi jumlah hari (0 = Lifetime)',
+                icon: Icons.event_available_rounded,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              ),
+              const SizedBox(height: 16),
+              EllGoldButton(
+                label: 'SIMPAN EXPIRY',
+                onPressed: () async {
+                  final rawVal = durationCtrl.text.trim();
+                  if (rawVal.isEmpty) {
+                    showEllToast(context, 'Isi durasi terlebih dahulu!', isError: true);
+                    return;
+                  }
+                  final res = await ellApi.callAdmin('set_user_expiry', {
+                    'id': user['id'],
+                    'durationUnit': durationUnit,
+                    'durationValue': rawVal,
+                  });
+                  if (ctx.mounted) Navigator.pop(ctx);
+                  if (!mounted) return;
+                  showEllToast(
+                    context,
+                    res['success'] == true ? 'Expiry diperbarui!' : (res['message']?.toString() ?? 'Gagal'),
+                    isError: res['success'] != true,
+                  );
+                  setState(() {});
+                },
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -1104,64 +1251,113 @@ class _MainShellState extends State<MainShell> {
           ),
         ...users.map((u) {
           final banned = u['banned'] == true;
+          final lockHwid = u['lockHwid'] != false;
           final exp = _expiryInfo(u['expiresAt']);
           final isBad = banned || exp['expired'] == true;
+          final uid = (u['id'] ?? '').toString();
           return Padding(
             padding: const EdgeInsets.only(bottom: 10),
-            child: EllGlassCard(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.person_rounded, color: EllColors.gold, size: 19),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          u['username']?.toString() ?? '-',
-                          style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700),
+            child: GestureDetector(
+              onTap: () {
+                HapticFeedback.selectionClick();
+                Navigator.of(context)
+                    .push(
+                      EllPageRoute(
+                        page: UserDetailScreen(
+                          user: u,
+                          expiryInfo: exp,
+                          onUpdated: () => setState(() {}),
+                          onSetExpiry: () => _showSetExpirySheet(u),
                         ),
                       ),
-                      _pill(
-                        banned ? 'BANNED' : (exp['expired'] == true ? 'EXPIRED' : 'ACTIVE'),
-                        isBad ? EllColors.danger : EllColors.success,
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  _kvRow('Expires', exp['date'].toString(), 'Time Left', exp['left'].toString(), highlightRight: !isBad),
-                  const SizedBox(height: 4),
-                  _kvRow('IP', (u['ip'] ?? 'N/A').toString(), 'HWID Locked', (u['hwid'] ?? '').toString().isNotEmpty ? 'Yes' : 'No'),
-                  const SizedBox(height: 4),
-                  _kvRow('Created', _formatDate(u['createdAt']), 'Level', '${u['level'] ?? 1}'),
-                  const SizedBox(height: 12),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 6,
-                    children: [
-                      _miniBtn('Reset HWID', EllColors.gold, () async {
-                        await ellApi.callAdmin('reset_hwid', {'id': u['id']});
-                        setState(() {});
-                        if (mounted) showEllToast(context, 'HWID direset!');
-                      }),
-                      _miniBtn('+30d', EllColors.success, () async {
-                        final res = await ellApi.callAdmin('extend_user', {'id': u['id'], 'days': 30});
-                        setState(() {});
-                        if (mounted) showEllToast(context, res['message']?.toString() ?? 'Diperpanjang +30 hari!');
-                      }),
-                      _miniBtn('Set Expiry', const Color(0xFF60A5FA), () => _showSetExpirySheet(u)),
-                      _miniBtn(banned ? 'Unban' : 'Ban', EllColors.warning, () async {
-                        await ellApi.callAdmin('ban_user', {'id': u['id']});
-                        setState(() {});
-                      }),
-                      _miniBtn('Delete', EllColors.danger, () async {
-                        await ellApi.callAdmin('delete_user', {'id': u['id']});
-                        setState(() {});
-                        if (mounted) showEllToast(context, 'User dihapus', isError: true);
-                      }),
-                    ],
-                  ),
-                ],
+                    )
+                    .then((_) {
+                  if (mounted) setState(() {});
+                });
+              },
+              child: EllGlassCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Hero(
+                          tag: 'user_avatar_$uid',
+                          child: Container(
+                            width: 30,
+                            height: 30,
+                            decoration: BoxDecoration(
+                              color: EllColors.gold.withValues(alpha: 0.16),
+                              shape: BoxShape.circle,
+                              border: Border.all(color: EllColors.gold.withValues(alpha: 0.45)),
+                            ),
+                            child: const Icon(Icons.person_rounded, color: EllColors.gold, size: 17),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Hero(
+                            tag: 'user_name_$uid',
+                            child: Material(
+                              color: Colors.transparent,
+                              child: Text(
+                                u['username']?.toString() ?? '-',
+                                style: const TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: EllColors.textPrimary),
+                              ),
+                            ),
+                          ),
+                        ),
+                        Hero(
+                          tag: 'user_status_$uid',
+                          child: Material(
+                            color: Colors.transparent,
+                            child: _pill(
+                              banned ? 'BANNED' : (exp['expired'] == true ? 'EXPIRED' : 'ACTIVE'),
+                              isBad ? EllColors.danger : EllColors.success,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    _kvRow('Expires', exp['date'].toString(), 'Time Left', exp['left'].toString(), highlightRight: !isBad),
+                    const SizedBox(height: 4),
+                    _kvRow('IP', (u['ip'] ?? 'N/A').toString(), 'HWID Bound', (u['hwid'] ?? '').toString().isNotEmpty ? 'Yes' : 'No'),
+                    const SizedBox(height: 4),
+                    _kvRow('Created', _formatDate(u['createdAt']), 'LOCK HWID', lockHwid ? 'ON' : 'OFF', highlightRight: lockHwid),
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        _miniBtn(lockHwid ? 'HWID: ON' : 'HWID: OFF', lockHwid ? EllColors.gold : EllColors.textMuted, () async {
+                          final res = await ellApi.callAdmin('toggle_hwid_lock', {'id': u['id']});
+                          setState(() {});
+                          if (mounted) {
+                            final nowOn = res['user']?['lockHwid'] != false;
+                            showEllToast(context, 'LOCK HWID: ${nowOn ? "ON" : "OFF"}');
+                          }
+                        }),
+                        _miniBtn('Reset HWID', EllColors.goldBright, () async {
+                          await ellApi.callAdmin('reset_hwid', {'id': u['id']});
+                          setState(() {});
+                          if (mounted) showEllToast(context, 'HWID direset!');
+                        }),
+                        _miniBtn('Set Expiry', const Color(0xFF60A5FA), () => _showSetExpirySheet(u)),
+                        _miniBtn(banned ? 'Unban' : 'Ban', EllColors.warning, () async {
+                          await ellApi.callAdmin('ban_user', {'id': u['id']});
+                          setState(() {});
+                          if (mounted) showEllToast(context, banned ? 'User di-unban' : 'User di-ban');
+                        }),
+                        _miniBtn('Delete', EllColors.danger, () async {
+                          await ellApi.callAdmin('delete_user', {'id': u['id']});
+                          setState(() {});
+                          if (mounted) showEllToast(context, 'User dihapus', isError: true);
+                        }),
+                      ],
+                    ),
+                  ],
+                ),
               ),
             ),
           );
@@ -1337,6 +1533,237 @@ class _MainShellState extends State<MainShell> {
           label,
           style: TextStyle(color: color, fontSize: 11.5, fontWeight: FontWeight.w700),
         ),
+      ),
+    );
+  }
+}
+
+class UserDetailScreen extends StatefulWidget {
+  final Map<String, dynamic> user;
+  final Map<String, dynamic> expiryInfo;
+  final VoidCallback onUpdated;
+  final VoidCallback onSetExpiry;
+
+  const UserDetailScreen({
+    super.key,
+    required this.user,
+    required this.expiryInfo,
+    required this.onUpdated,
+    required this.onSetExpiry,
+  });
+
+  @override
+  State<UserDetailScreen> createState() => _UserDetailScreenState();
+}
+
+class _UserDetailScreenState extends State<UserDetailScreen> {
+  late bool _lockHwid;
+  late bool _banned;
+  late String _hwid;
+
+  @override
+  void initState() {
+    super.initState();
+    _lockHwid = widget.user['lockHwid'] != false;
+    _banned = widget.user['banned'] == true;
+    _hwid = (widget.user['hwid'] ?? '').toString();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final uid = (widget.user['id'] ?? '').toString();
+    final isBad = _banned || widget.expiryInfo['expired'] == true;
+    final statusColor = isBad ? EllColors.danger : EllColors.success;
+    final statusLabel = _banned ? 'BANNED' : (widget.expiryInfo['expired'] == true ? 'EXPIRED' : 'ACTIVE');
+
+    return Scaffold(
+      body: EllBackground(
+        child: SafeArea(
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(18, 12, 18, 32),
+            children: [
+              Row(
+                children: [
+                  IconButton(
+                    icon: const Icon(Icons.arrow_back_ios_new_rounded, color: EllColors.textPrimary),
+                    onPressed: () => Navigator.pop(context),
+                  ),
+                  const Text('User Detail', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800)),
+                ],
+              ),
+              const SizedBox(height: 16),
+              EllGlassCard(
+                borderColor: EllColors.gold.withValues(alpha: 0.4),
+                padding: const EdgeInsets.all(20),
+                child: Column(
+                  children: [
+                    Hero(
+                      tag: 'user_avatar_$uid',
+                      child: Container(
+                        width: 72,
+                        height: 72,
+                        decoration: BoxDecoration(
+                          color: EllColors.gold.withValues(alpha: 0.16),
+                          shape: BoxShape.circle,
+                          border: Border.all(color: EllColors.gold, width: 1.8),
+                        ),
+                        child: const Icon(Icons.person_rounded, color: EllColors.gold, size: 38),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Hero(
+                      tag: 'user_name_$uid',
+                      child: Material(
+                        color: Colors.transparent,
+                        child: Text(
+                          widget.user['username']?.toString() ?? '-',
+                          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: EllColors.textPrimary),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Hero(
+                      tag: 'user_status_$uid',
+                      child: Material(
+                        color: Colors.transparent,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5),
+                          decoration: BoxDecoration(
+                            color: statusColor.withValues(alpha: 0.15),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: statusColor.withValues(alpha: 0.55)),
+                          ),
+                          child: Text(
+                            statusLabel,
+                            style: TextStyle(color: statusColor, fontSize: 11.5, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 18),
+                    _detailRow('Expires', widget.expiryInfo['date'].toString()),
+                    _detailRow('Time Left', widget.expiryInfo['left'].toString(), highlight: !isBad),
+                    _detailRow('IP Address', (widget.user['ip'] ?? 'N/A').toString()),
+                    _detailRow('HWID', _hwid.isEmpty ? 'Belum terikat' : _hwid),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 14),
+              EllGlassCard(
+                borderColor: _lockHwid ? EllColors.gold.withValues(alpha: 0.5) : EllColors.border,
+                child: Row(
+                  children: [
+                    Icon(
+                      _lockHwid ? Icons.phonelink_lock_rounded : Icons.lock_open_rounded,
+                      color: _lockHwid ? EllColors.gold : EllColors.textMuted,
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            _lockHwid ? 'LOCK HWID: ON' : 'LOCK HWID: OFF',
+                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14),
+                          ),
+                          Text(
+                            _lockHwid
+                                ? 'Akun hanya bisa login dari 1 komputer'
+                                : 'Akun bebas dipakai di semua komputer',
+                            style: const TextStyle(color: EllColors.textMuted, fontSize: 12),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Switch(
+                      value: _lockHwid,
+                      activeThumbColor: Colors.black,
+                      activeTrackColor: EllColors.gold,
+                      onChanged: (_) async {
+                        final res = await ellApi.callAdmin('toggle_hwid_lock', {'id': uid});
+                        if (res['success'] == true) {
+                          setState(() => _lockHwid = res['user']?['lockHwid'] != false);
+                          widget.onUpdated();
+                          if (context.mounted) {
+                            showEllToast(context, 'LOCK HWID: ${_lockHwid ? "ON" : "OFF"}');
+                          }
+                        }
+                      },
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              EllGoldButton(
+                label: 'RESET HWID',
+                icon: Icons.restart_alt_rounded,
+                onPressed: () async {
+                  await ellApi.callAdmin('reset_hwid', {'id': uid});
+                  setState(() => _hwid = '');
+                  widget.onUpdated();
+                  if (context.mounted) showEllToast(context, 'HWID berhasil direset!');
+                },
+              ),
+              const SizedBox(height: 10),
+              EllGhostButton(
+                label: 'SET EXPIRY (DAY / HOUR)',
+                icon: Icons.schedule_rounded,
+                onPressed: () {
+                  Navigator.pop(context);
+                  widget.onSetExpiry();
+                },
+              ),
+              const SizedBox(height: 10),
+              EllGhostButton(
+                label: _banned ? 'UNBAN USER' : 'BAN USER',
+                icon: Icons.block_rounded,
+                onPressed: () async {
+                  await ellApi.callAdmin('ban_user', {'id': uid});
+                  setState(() => _banned = !_banned);
+                  widget.onUpdated();
+                  if (context.mounted) showEllToast(context, _banned ? 'User di-ban' : 'User di-unban');
+                },
+              ),
+              const SizedBox(height: 10),
+              EllGhostButton(
+                label: 'DELETE USER',
+                icon: Icons.delete_outline_rounded,
+                onPressed: () async {
+                  await ellApi.callAdmin('delete_user', {'id': uid});
+                  widget.onUpdated();
+                  if (context.mounted) {
+                    showEllToast(context, 'User dihapus', isError: true);
+                    Navigator.pop(context);
+                  }
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _detailRow(String k, String v, {bool highlight = false}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 5),
+      child: Row(
+        children: [
+          Text(k, style: const TextStyle(color: EllColors.textMuted, fontSize: 13)),
+          const Spacer(),
+          Flexible(
+            child: Text(
+              v,
+              textAlign: TextAlign.right,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: highlight ? EllColors.goldBright : EllColors.textPrimary,
+                fontWeight: FontWeight.w700,
+                fontSize: 13,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }

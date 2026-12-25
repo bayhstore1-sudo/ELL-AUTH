@@ -444,6 +444,14 @@ exports.handler = async (event) => {
       return adminRes(200, { success: true, state });
     }
 
+    if (act === "toggle_hwid_lock") {
+      const u = state.users.find((x) => x.id === input.id);
+      if (!u) return adminRes(404, { success: false, message: "User not found" });
+      u.lockHwid = u.lockHwid === false ? true : false;
+      await saveState(state);
+      return adminRes(200, { success: true, user: u, state });
+    }
+
     if (act === "ban_user") {
       const u = state.users.find((x) => x.id === input.id);
       if (u) u.banned = !u.banned;
@@ -460,29 +468,37 @@ exports.handler = async (event) => {
     if (act === "create_user") {
       const username = String(input.username || "").trim();
       const pass = String(input.pass || "");
-      const days = parseDurationDays(input.days, 30);
-      if (!username) return adminRes(400, { success: false, message: "Username required" });
-      if (days === null) {
-        return adminRes(400, { success: false, message: "Invalid duration (days must be 0 or higher)" });
+      const unit = String(input.durationUnit || (input.hours !== undefined && input.days === undefined ? "hour" : "day")).toLowerCase() === "hour" ? "hour" : "day";
+      const rawVal = unit === "hour" ? (input.durationValue ?? input.hours) : (input.durationValue ?? input.days);
+      if (!username) return adminRes(400, { success: false, message: "Username wajib diisi" });
+      if (rawVal === undefined || rawVal === null || String(rawVal).trim() === "") {
+        return adminRes(400, { success: false, message: unit === "hour" ? "Isi jumlah jam terlebih dahulu" : "Isi jumlah hari terlebih dahulu" });
+      }
+      const val = parseDurationDays(rawVal, -1);
+      if (val === null || val < 0) {
+        return adminRes(400, { success: false, message: `Durasi ${unit === "hour" ? "jam" : "hari"} tidak valid (minimal 0 untuk Lifetime)` });
       }
       if (state.users.some((u) => u.appId === input.appId && u.username.toLowerCase() === username.toLowerCase())) {
         return adminRes(400, { success: false, message: "Username already exists" });
       }
-      const levelRaw = parseInt(input.level || "1", 10);
-      const level = Number.isFinite(levelRaw) && levelRaw >= 1 ? levelRaw : 1;
+      const lockHwid = input.lockHwid === false || String(input.lockHwid).toLowerCase() === "false" ? false : true;
+      const multiplier = unit === "hour" ? 3600 : 86400;
+      const expiresAt = val === 0 ? 0 : Math.floor(now + val * multiplier);
       const user = {
         id: "usr_" + randomId(8),
         appId: input.appId,
         username,
         passHash: pass ? crypto.createHash("sha256").update(pass).digest("hex") : "",
         hwid: "",
+        lockHwid,
         ip: "N/A",
-        level,
-        days,
+        durationUnit: unit,
+        durationValue: val,
+        days: unit === "day" ? val : Number((val / 24).toFixed(2)),
         banned: false,
         createdAt: now,
         lastLogin: 0,
-        expiresAt: computeExpiry(now, days)
+        expiresAt
       };
       state.users.push(user);
       await saveState(state);
@@ -508,12 +524,20 @@ exports.handler = async (event) => {
     if (act === "set_user_expiry") {
       const u = state.users.find((x) => x.id === input.id);
       if (!u) return adminRes(404, { success: false, message: "User not found" });
-      const days = parseDurationDays(input.days, 30);
-      if (days === null) {
-        return adminRes(400, { success: false, message: "Invalid duration (days must be 0 or higher)" });
+      const unit = String(input.durationUnit || (input.hours !== undefined && input.days === undefined ? "hour" : "day")).toLowerCase() === "hour" ? "hour" : "day";
+      const rawVal = unit === "hour" ? (input.durationValue ?? input.hours) : (input.durationValue ?? input.days);
+      if (rawVal === undefined || rawVal === null || String(rawVal).trim() === "") {
+        return adminRes(400, { success: false, message: unit === "hour" ? "Isi jumlah jam terlebih dahulu" : "Isi jumlah hari terlebih dahulu" });
       }
-      u.days = days;
-      u.expiresAt = computeExpiry(now, days);
+      const val = parseDurationDays(rawVal, -1);
+      if (val === null || val < 0) {
+        return adminRes(400, { success: false, message: `Durasi ${unit === "hour" ? "jam" : "hari"} tidak valid` });
+      }
+      const multiplier = unit === "hour" ? 3600 : 86400;
+      u.durationUnit = unit;
+      u.durationValue = val;
+      u.days = unit === "day" ? val : Number((val / 24).toFixed(2));
+      u.expiresAt = val === 0 ? 0 : Math.floor(now + val * multiplier);
       await saveState(state);
       return adminRes(200, { success: true, user: u, state });
     }
@@ -631,8 +655,10 @@ exports.handler = async (event) => {
     } else {
       if (user.banned) return jsonRes(200, { success: false, message: "User is banned" });
       if (user.expiresAt > 0 && now > user.expiresAt) return jsonRes(200, { success: false, message: "License expired" });
-      if (user.hwid && hwid && user.hwid !== hwid) return jsonRes(200, { success: false, message: "HWID mismatch" });
-      if (!user.hwid && hwid) user.hwid = hwid;
+      if (user.lockHwid !== false) {
+        if (user.hwid && hwid && user.hwid !== hwid) return jsonRes(200, { success: false, message: "HWID mismatch" });
+        if (!user.hwid && hwid) user.hwid = hwid;
+      }
       user.ip = sess.ip;
       user.lastLogin = now;
     }
@@ -716,8 +742,10 @@ exports.handler = async (event) => {
     if (user.passHash && user.passHash !== passHash) return jsonRes(200, { success: false, message: "Invalid username or password" });
     if (user.banned) return jsonRes(200, { success: false, message: "User is banned" });
     if (user.expiresAt > 0 && now > user.expiresAt) return jsonRes(200, { success: false, message: "Subscription expired" });
-    if (user.hwid && hwid && user.hwid !== hwid) return jsonRes(200, { success: false, message: "HWID mismatch" });
-    if (!user.hwid && hwid) user.hwid = hwid;
+    if (user.lockHwid !== false) {
+      if (user.hwid && hwid && user.hwid !== hwid) return jsonRes(200, { success: false, message: "HWID mismatch" });
+      if (!user.hwid && hwid) user.hwid = hwid;
+    }
     user.ip = sess.ip;
     user.lastLogin = now;
     sess.validated = true;

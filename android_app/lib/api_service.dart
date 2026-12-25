@@ -234,23 +234,36 @@ class EllApiService {
         if (a['id'] == p['id']) a['name'] = p['name'];
       }
     } else if (action == 'create_user') {
-      final days = num.tryParse((p['days'] ?? '30').toString()) ?? 30;
+      final unit = (p['durationUnit'] ?? 'day').toString() == 'hour' ? 'hour' : 'day';
+      final raw = (p['durationValue'] ?? p['days'] ?? '').toString().trim();
+      final val = num.tryParse(raw);
+      if (val == null || val < 0) {
+        return {'success': false, 'message': 'Isi jumlah ${unit == 'hour' ? 'jam' : 'hari'} terlebih dahulu'};
+      }
+      final lockHwid = p['lockHwid'] != false;
+      final mult = unit == 'hour' ? 3600 : 86400;
       users.add({
         'id': 'usr_$now',
         'appId': p['appId'],
         'username': p['username'],
         'ip': 'N/A',
         'hwid': '',
-        'level': int.tryParse((p['level'] ?? '1').toString()) ?? 1,
-        'days': days,
+        'lockHwid': lockHwid,
+        'durationUnit': unit,
+        'durationValue': val,
+        'days': unit == 'day' ? val : (val / 24),
         'banned': false,
         'createdAt': now,
         'lastLogin': 0,
-        'expiresAt': days == 0 ? 0 : (now + days * 86400).toInt(),
+        'expiresAt': val == 0 ? 0 : (now + val * mult).toInt(),
       });
     } else if (action == 'reset_hwid') {
       for (final u in users) {
         if (u['id'] == p['id']) u['hwid'] = '';
+      }
+    } else if (action == 'toggle_hwid_lock') {
+      for (final u in users) {
+        if (u['id'] == p['id']) u['lockHwid'] = u['lockHwid'] == false ? true : false;
       }
     } else if (action == 'ban_user') {
       for (final u in users) {
@@ -265,11 +278,19 @@ class EllApiService {
         }
       }
     } else if (action == 'set_user_expiry') {
-      final days = num.tryParse((p['days'] ?? '30').toString()) ?? 30;
+      final unit = (p['durationUnit'] ?? 'day').toString() == 'hour' ? 'hour' : 'day';
+      final raw = (p['durationValue'] ?? p['days'] ?? '').toString().trim();
+      final val = num.tryParse(raw);
+      if (val == null || val < 0) {
+        return {'success': false, 'message': 'Isi jumlah ${unit == 'hour' ? 'jam' : 'hari'} terlebih dahulu'};
+      }
+      final mult = unit == 'hour' ? 3600 : 86400;
       for (final u in users) {
         if (u['id'] == p['id']) {
-          u['days'] = days;
-          u['expiresAt'] = days == 0 ? 0 : (now + days * 86400).toInt();
+          u['durationUnit'] = unit;
+          u['durationValue'] = val;
+          u['days'] = unit == 'day' ? val : (val / 24);
+          u['expiresAt'] = val == 0 ? 0 : (now + val * mult).toInt();
         }
       }
     } else if (action == 'delete_user') {

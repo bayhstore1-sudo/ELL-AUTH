@@ -486,41 +486,169 @@ class EllPageRoute<T> extends PageRouteBuilder<T> {
         );
 }
 
+OverlayEntry? _activeEllToast;
+
+/// Liquid Stretch floating notice (elastic drop -> stretched glowing pill -> smooth retract).
 void showEllToast(BuildContext context, String msg, {bool isError = false}) {
-  final messenger = ScaffoldMessenger.of(context);
-  messenger.hideCurrentSnackBar();
-  messenger.showSnackBar(
-    SnackBar(
-      behavior: SnackBarBehavior.floating,
-      backgroundColor: EllColors.cardSoft,
-      elevation: 10,
-      margin: const EdgeInsets.fromLTRB(16, 0, 16, 18),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: BorderSide(
-          color: isError ? EllColors.danger.withValues(alpha: 0.7) : EllColors.gold.withValues(alpha: 0.7),
-          width: 1.2,
-        ),
-      ),
-      content: Row(
-        children: [
-          Icon(
-            isError ? Icons.error_outline_rounded : Icons.check_circle_outline_rounded,
-            color: isError ? EllColors.danger : EllColors.gold,
-            size: 20,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              msg,
-              style: const TextStyle(color: EllColors.textPrimary, fontSize: 13.5, fontWeight: FontWeight.w500),
-            ),
-          ),
-        ],
-      ),
-      duration: const Duration(milliseconds: 2400),
+  _activeEllToast?.remove();
+  _activeEllToast = null;
+
+  final overlay = Overlay.maybeOf(context);
+  if (overlay == null) return;
+
+  late OverlayEntry entry;
+  entry = OverlayEntry(
+    builder: (ctx) => _LiquidStretchNotice(
+      message: msg,
+      isError: isError,
+      onDone: () {
+        if (_activeEllToast == entry) _activeEllToast = null;
+        entry.remove();
+      },
     ),
   );
+  _activeEllToast = entry;
+  overlay.insert(entry);
+}
+
+class _LiquidStretchNotice extends StatefulWidget {
+  final String message;
+  final bool isError;
+  final VoidCallback onDone;
+
+  const _LiquidStretchNotice({
+    required this.message,
+    required this.isError,
+    required this.onDone,
+  });
+
+  @override
+  State<_LiquidStretchNotice> createState() => _LiquidStretchNoticeState();
+}
+
+class _LiquidStretchNoticeState extends State<_LiquidStretchNotice> with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+  late final Animation<double> _stretch;
+  late final Animation<double> _fade;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2200),
+    );
+    _stretch = TweenSequence<double>([
+      TweenSequenceItem(
+        tween: Tween(begin: 0.22, end: 1.04).chain(CurveTween(curve: Curves.elasticOut)),
+        weight: 28,
+      ),
+      TweenSequenceItem(
+        tween: Tween(begin: 1.04, end: 1.0).chain(CurveTween(curve: Curves.easeOutCubic)),
+        weight: 10,
+      ),
+      TweenSequenceItem(tween: ConstantTween(1.0), weight: 46),
+      TweenSequenceItem(
+        tween: Tween(begin: 1.0, end: 0.25).chain(CurveTween(curve: Curves.easeInBack)),
+        weight: 16,
+      ),
+    ]).animate(_ctrl);
+
+    _fade = TweenSequence<double>([
+      TweenSequenceItem(tween: Tween(begin: 0.0, end: 1.0), weight: 10),
+      TweenSequenceItem(tween: ConstantTween(1.0), weight: 74),
+      TweenSequenceItem(tween: Tween(begin: 1.0, end: 0.0), weight: 16),
+    ]).animate(_ctrl);
+
+    _ctrl.addStatusListener((status) {
+      if (status == AnimationStatus.completed && mounted) {
+        widget.onDone();
+      }
+    });
+    _ctrl.forward();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = widget.isError ? EllColors.danger : EllColors.gold;
+    final topPad = MediaQuery.of(context).padding.top + 14;
+    return Positioned(
+      top: topPad,
+      left: 20,
+      right: 20,
+      child: IgnorePointer(
+        child: Center(
+          child: RepaintBoundary(
+            child: AnimatedBuilder(
+              animation: _ctrl,
+              builder: (context, child) {
+                final sx = _stretch.value.clamp(0.18, 1.12);
+                final sy = 0.85 + (0.15 * sx.clamp(0.0, 1.0));
+                return Opacity(
+                  opacity: _fade.value.clamp(0.0, 1.0),
+                  child: Transform.translate(
+                    offset: Offset(0, (1.0 - _fade.value) * -18),
+                    child: Transform(
+                      alignment: Alignment.center,
+                      transform: Matrix4.diagonal3Values(sx, sy, 1.0),
+                      child: child,
+                    ),
+                  ),
+                );
+              },
+              child: Material(
+                color: Colors.transparent,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 11),
+                  decoration: BoxDecoration(
+                    color: const Color(0xF5141720),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(color: accent.withValues(alpha: 0.85), width: 1.3),
+                    boxShadow: [
+                      BoxShadow(
+                        color: accent.withValues(alpha: 0.28),
+                        blurRadius: 16,
+                        offset: const Offset(0, 4),
+                      ),
+                    ],
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        widget.isError ? Icons.error_outline_rounded : Icons.check_circle_outline_rounded,
+                        color: accent,
+                        size: 19,
+                      ),
+                      const SizedBox(width: 9),
+                      Flexible(
+                        child: Text(
+                          widget.message,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: EllColors.textPrimary,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// Crisp dark metallic card without expensive BackdropFilter blur (60-120fps smooth scrolling).
